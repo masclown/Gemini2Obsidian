@@ -15,6 +15,31 @@
       <h1 data-i18n="settingsTitle">AIchat2doc 设置</h1>
     </div>
 
+    <!-- ===== 功能操作区 ===== -->
+    <div class="section-title">
+      <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
+        <path d="M8 12l-4-4h2.5V3h3v5H12L8 12zM3 13v2h10v-2H3z" fill="currentColor"/>
+      </svg>
+      <span data-i18n="actionsSection">功能操作</span>
+    </div>
+
+    <div class="action-group">
+      <button id="saveAllChatBtn" class="action-btn primary">
+        <svg viewBox="0 0 16 16" width="14" height="14">
+          <path d="M2 2v12h10V2H2zm1 1h8v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z" fill="currentColor"/>
+        </svg>
+        <span data-i18n="saveAllChatBtn">保存当前全量对话</span>
+      </button>
+      <button id="downloadAllChatBtn" class="action-btn">
+        <svg viewBox="0 0 16 16" width="14" height="14">
+          <path d="M8 12l-4-4h2.5V3h3v5H12L8 12zM3 13v2h10v-2H3z" fill="currentColor"/>
+        </svg>
+        <span data-i18n="downloadAllChatBtn">下载当前全量对话</span>
+      </button>
+    </div>
+
+    <div class="section-divider"></div>
+
     <!-- ===== Obsidian 库名称 ===== -->
     <div class="setting-group">
       <label class="setting-label" for="vaultName">
@@ -25,6 +50,21 @@
       </label>
       <input type="text" id="vaultName" class="setting-input" data-i18n-placeholder="vaultNamePlaceholder" placeholder="例如：Obsidian" spellcheck="false">
       <p class="setting-hint" data-i18n="vaultNameHint">对应 Obsidian 中打开的 Vault 名称</p>
+    </div>
+
+    <!-- ===== Vault 文件夹（FSSA 直写） ===== -->
+    <div class="setting-group">
+      <label class="setting-label">
+        <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
+          <path d="M1 3.5A1.5 1.5 0 012.5 2h3.879a1.5 1.5 0 011.06.44l1.122 1.12A1.5 1.5 0 009.62 4H13.5A1.5 1.5 0 0115 5.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 011 12.5v-9z" fill="currentColor"/>
+        </svg>
+        <span data-i18n="vaultFolderLabel">Vault 文件夹（可选）</span>
+      </label>
+      <div class="vault-folder-row">
+        <span id="vaultFolderStatus" class="vault-folder-status" data-i18n="folderNotSelected">未选择（长对话将下载为文件）</span>
+        <button id="selectFolderBtn" class="select-folder-btn" data-i18n="selectFolderBtn">选择文件夹</button>
+      </div>
+      <p class="setting-hint" data-i18n="vaultFolderHint">选择 Obsidian Vault 文件夹后，长对话可直接写入该文件夹</p>
     </div>
 
     <div class="section-divider"></div>
@@ -97,6 +137,25 @@
       <span class="preview-label" data-i18n="previewLabel">预览：</span>
       <span id="fileNamePreview" class="preview-text">202603240809-Gemini对话记录</span>
     </div>
+
+    <!-- ===== 显示设置 ===== -->
+    <div class="section-title">
+      <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
+        <path d="M8 2a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM4.5 3.5a3.5 3.5 0 115.062 3.136l3.018 5.228a1.5 1.5 0 01-2.598 1.5L8.5 10.728V14h-1v-3.272l-1.482 2.636a1.5 1.5 0 11-2.598-1.5l3.018-5.228A3.502 3.502 0 014.5 3.5z" fill="currentColor"/>
+      </svg>
+      <span data-i18n="displaySection">显示设置</span>
+    </div>
+
+    <div class="setting-group">
+      <label class="toggle-label" for="showRoundButtons">
+        <span class="toggle-text" data-i18n="showRoundButtonsLabel">在操作栏显示全量导出按钮</span>
+        <input type="checkbox" id="showRoundButtons" class="toggle-input" checked>
+        <span class="toggle-slider"></span>
+      </label>
+      <p class="setting-hint" data-i18n="showRoundButtonsHint">在每条 AI 回复的操作栏中显示"保存全量对话"和"下载全量对话"按钮</p>
+    </div>
+
+    <div class="section-divider"></div>
 
     <!-- ===== 保存按钮 ===== -->
     <div class="button-group">

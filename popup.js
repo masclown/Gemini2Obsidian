@@ -1,7 +1,7 @@
 /**
- * @fileoverview 弹出设置界面逻辑 - 加载/保存用户设置（含文件名自定义）
+ * @fileoverview 弹出设置界面逻辑 - 加载/保存用户设置（含文件名自定义、FSSA 直写 Vault）
  * 支持 i18n 国际化，自动跟随浏览器语言
- * @version 0.0.21
+ * @version 0.0.23
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
@@ -18,33 +18,78 @@ const DEFAULT_SETTINGS = {
   separator: '-',                 // '-' | '_' | ' ' | ''
   sourceMode: 'default',          // 'default' | 'custom'
   customSource: '',               // 自定义来源文本
-  fileNameTemplate: '{YYYY}{MM}{DD}{HH}{mm}-{source}' + chrome.i18n.getMessage('chatLog')
+  fileNameTemplate: '{YYYY}{MM}{DD}{HH}{mm}-{source}' + chrome.i18n.getMessage('chatLog'),
+  showRoundButtons: true          // 是否在对话下方显示导出按钮
 };
+
+// ========== IndexedDB 工具函数（用于存取 FileSystemDirectoryHandle）==========
+
+/**
+ * 打开或创建 IndexedDB 数据库
+ * @returns {Promise<IDBDatabase>} 数据库实例
+ */
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('AIchat2doc', 1);
+    request.onupgradeneeded = (event) => {
+      event.target.result.createObjectStore('handles');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/**
+ * 存储 FileSystemDirectoryHandle 到 IndexedDB
+ * @param {string} key - 存储键名
+ * @param {FileSystemDirectoryHandle} handle - 目录句柄
+ */
+async function storeHandle(key, handle) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, key);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/**
+ * 从 IndexedDB 获取 FileSystemDirectoryHandle
+ * @param {string} key - 存储键名
+ * @returns {Promise<FileSystemDirectoryHandle|null>} 目录句柄或 null
+ */
+async function getHandle(key) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readonly');
+    const request = tx.objectStore('handles').get(key);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// ========== i18n 国际化 ==========
 
 /**
  * 应用 i18n 国际化翻译到页面所有带 data-i18n 属性的元素
- * - data-i18n：替换元素的 textContent
- * - data-i18n-placeholder：替换元素的 placeholder 属性
  */
 function applyI18n() {
-  // 翻译 textContent
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.getAttribute('data-i18n');
     const msg = chrome.i18n.getMessage(key);
     if (msg) el.textContent = msg;
   });
-
-  // 翻译 placeholder
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
     const key = el.getAttribute('data-i18n-placeholder');
     const msg = chrome.i18n.getMessage(key);
     if (msg) el.placeholder = msg;
   });
-
-  // 翻译页面标题
   const titleMsg = chrome.i18n.getMessage('settingsTitle');
   if (titleMsg) document.title = titleMsg;
 }
+
+// ========== 文件名预览 ==========
 
 /**
  * 根据当前表单设置生成文件名预览字符串
@@ -60,7 +105,7 @@ function generatePreview() {
     HH: pad(now.getHours()),
     mm: pad(now.getMinutes()),
     ss: pad(now.getSeconds()),
-    source: 'Gemini',  // 预览用示例平台名
+    source: 'Gemini',
     title: chrome.i18n.getMessage('sampleTitle') || '关于AI的探讨'
   };
 
@@ -71,7 +116,6 @@ function generatePreview() {
     return template.replace(/\{(\w+)\}/g, (_, key) => vars[key] !== undefined ? vars[key] : `{${key}}`);
   }
 
-  // 组合模式
   const tsFormat = document.getElementById('timestampFormat').value;
   const sourceMode = document.getElementById('sourceMode').value;
 
@@ -99,16 +143,12 @@ function generatePreview() {
   return source || chrome.i18n.getMessage('unnamed');
 }
 
-/**
- * 更新预览显示
- */
+/** 更新预览显示 */
 function updatePreview() {
   document.getElementById('fileNamePreview').textContent = generatePreview();
 }
 
-/**
- * 根据文件名模式切换显示/隐藏对应的设置区域
- */
+/** 根据文件名模式切换显示/隐藏对应的设置区域 */
 function toggleFileNameMode() {
   const mode = document.getElementById('fileNameMode').value;
   document.getElementById('combinedSettings').style.display = mode === 'combined' ? 'block' : 'none';
@@ -116,14 +156,14 @@ function toggleFileNameMode() {
   updatePreview();
 }
 
-/**
- * 根据来源模式切换自定义输入框的显示
- */
+/** 根据来源模式切换自定义输入框的显示 */
 function toggleSourceMode() {
   const sourceMode = document.getElementById('sourceMode').value;
   document.getElementById('customSourceGroup').style.display = sourceMode === 'custom' ? 'flex' : 'none';
   updatePreview();
 }
+
+// ========== 设置加载/保存 ==========
 
 /**
  * 从 chrome.storage.local 加载设置并填充到表单
@@ -137,6 +177,7 @@ function loadSettings() {
     document.getElementById('sourceMode').value = result.sourceMode || DEFAULT_SETTINGS.sourceMode;
     document.getElementById('customSource').value = result.customSource || '';
     document.getElementById('fileNameTemplate').value = result.fileNameTemplate || DEFAULT_SETTINGS.fileNameTemplate;
+    document.getElementById('showRoundButtons').checked = result.showRoundButtons !== undefined ? result.showRoundButtons : DEFAULT_SETTINGS.showRoundButtons;
 
     toggleFileNameMode();
     toggleSourceMode();
@@ -162,7 +203,8 @@ function saveSettings() {
     separator: document.getElementById('separator').value,
     sourceMode: document.getElementById('sourceMode').value,
     customSource: document.getElementById('customSource').value.trim(),
-    fileNameTemplate: document.getElementById('fileNameTemplate').value.trim() || DEFAULT_SETTINGS.fileNameTemplate
+    fileNameTemplate: document.getElementById('fileNameTemplate').value.trim() || DEFAULT_SETTINGS.fileNameTemplate,
+    showRoundButtons: document.getElementById('showRoundButtons').checked
   };
 
   chrome.storage.local.set(settings, () => {
@@ -170,8 +212,21 @@ function saveSettings() {
       showStatus(chrome.i18n.getMessage('saveFailed', [chrome.runtime.lastError.message]), 'error');
     } else {
       showStatus(chrome.i18n.getMessage('saveSuccess'), 'success');
+      // 通知当前标签页的 content.js 更新 per-round 按钮显示
+      notifyContentScript('TOGGLE_ROUND_BUTTONS');
     }
   });
+}
+
+/**
+ * 向当前活动标签页的 content.js 发送消息
+ * @param {string} action - 消息类型
+ */
+async function notifyContentScript(action) {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) chrome.tabs.sendMessage(tab.id, { action });
+  } catch { /* 忽略错误 */ }
 }
 
 /**
@@ -190,12 +245,161 @@ function showStatus(message, type) {
   }, 2000);
 }
 
+// ========== Vault 文件夹选择（File System Access API）==========
+
+/**
+ * 初始化 Vault 文件夹选择器的 UI 状态
+ * 检查 IndexedDB 中是否已有保存的目录句柄
+ */
+async function initVaultFolderUI() {
+  try {
+    const handle = await getHandle('vaultDir');
+    if (handle) {
+      updateFolderStatus(handle.name, true);
+    }
+  } catch {
+    // IndexedDB 不可用或无保存的句柄
+  }
+}
+
+/**
+ * 更新 Vault 文件夹状态显示
+ * @param {string} folderName - 文件夹名称
+ * @param {boolean} active - 是否已激活
+ */
+function updateFolderStatus(folderName, active) {
+  const statusEl = document.getElementById('vaultFolderStatus');
+  if (active) {
+    statusEl.textContent = chrome.i18n.getMessage('folderSelected', [folderName]) || `已选择：${folderName}`;
+    statusEl.classList.add('active');
+  } else {
+    statusEl.textContent = chrome.i18n.getMessage('folderNotSelected') || '未选择（长对话将下载为文件）';
+    statusEl.classList.remove('active');
+  }
+}
+
+/**
+ * 处理"选择文件夹"按钮点击
+ * 调用 File System Access API 让用户选择 Obsidian Vault 文件夹
+ */
+async function handleSelectFolder() {
+  try {
+    const dirHandle = await window.showDirectoryPicker({
+      mode: 'readwrite',
+      startIn: 'documents'
+    });
+    await storeHandle('vaultDir', dirHandle);
+    updateFolderStatus(dirHandle.name, true);
+    showStatus(chrome.i18n.getMessage('saveSuccess'), 'success');
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      console.error('选择文件夹失败:', err);
+      showStatus('选择文件夹失败', 'error');
+    }
+  }
+}
+
+/**
+ * 将 Markdown 内容直接写入 Vault 文件夹
+ * @param {string} content - Markdown 内容
+ * @param {string} fileName - 文件名（含 .md 扩展名）
+ * @returns {boolean} 是否写入成功
+ */
+async function writeToVault(content, fileName) {
+  try {
+    const dirHandle = await getHandle('vaultDir');
+    if (!dirHandle) return false;
+
+    // 检查/请求权限
+    const perm = await dirHandle.requestPermission({ mode: 'readwrite' });
+    if (perm !== 'granted') {
+      showStatus(chrome.i18n.getMessage('folderPermissionNeeded'), 'error');
+      return false;
+    }
+
+    // 写入文件
+    const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+    return true;
+  } catch (err) {
+    console.error('写入 Vault 文件夹失败:', err);
+    return false;
+  }
+}
+
+/**
+ * 打开 Obsidian 中的特定笔记或 Vault
+ * @param {string} vaultName - Vault 名称
+ * @param {string} [fileName] - 文件名（不含扩展名），不传则仅打开 Vault
+ */
+function openObsidianNote(vaultName, fileName) {
+  let url;
+  if (fileName) {
+    const noteName = fileName.replace(/\.md$/i, '');
+    url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(noteName)}`;
+  } else {
+    url = `obsidian://open?vault=${encodeURIComponent(vaultName)}`;
+  }
+  const a = document.createElement('a');
+  a.href = url;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => a.remove(), 200);
+}
+
+/**
+ * 处理长内容保存到 Obsidian
+ * 优先使用 FSSA 直写 Vault 文件夹，失败时降级为下载文件 + 打开 Vault
+ * @param {string} fileName - 文件名
+ * @param {string} vaultName - Vault 名称
+ */
+async function handleLongContentSave(fileName, vaultName) {
+  try {
+    // 从 session 读取暂存的内容
+    const data = await chrome.storage.session.get('pendingExport');
+    if (!data.pendingExport) {
+      setActionStatus(false);
+      showStatus(chrome.i18n.getMessage('noChatFound'), 'error');
+      return;
+    }
+    const { content } = data.pendingExport;
+
+    // 尝试 FSSA 直写
+    const written = await writeToVault(content, fileName);
+    if (written) {
+      // 写入成功：打开 Obsidian 中的笔记
+      openObsidianNote(vaultName, fileName);
+      setActionStatus(false, 'longContentSaved');
+    } else {
+      // FSSA 不可用或失败：降级为下载文件 + 打开 Vault
+      chrome.runtime.sendMessage({
+        action: 'DOWNLOAD_FILE',
+        content: content,
+        fileName: fileName
+      });
+      openObsidianNote(vaultName);
+      setActionStatus(false, 'longContentDownloaded');
+    }
+
+    // 清除暂存
+    chrome.storage.session.remove('pendingExport');
+  } catch (err) {
+    console.error('长内容保存失败:', err);
+    setActionStatus(false);
+    showStatus(chrome.i18n.getMessage('saveFailed', [err.message || '']), 'error');
+  }
+}
+
 // ========== 事件绑定 ==========
 
 // 页面加载时先应用 i18n 翻译，再读取设置
 document.addEventListener('DOMContentLoaded', () => {
   applyI18n();
   loadSettings();
+  initVaultFolderUI();
+  checkPendingExport();
 });
 
 // 保存按钮
@@ -205,8 +409,96 @@ document.getElementById('saveBtn').addEventListener('click', saveSettings);
 document.getElementById('fileNameMode').addEventListener('change', toggleFileNameMode);
 document.getElementById('sourceMode').addEventListener('change', toggleSourceMode);
 
-// 实时预览：所有可能影响文件名的输入都触发预览更新
+// 实时预览
 document.getElementById('timestampFormat').addEventListener('change', updatePreview);
 document.getElementById('separator').addEventListener('change', updatePreview);
 document.getElementById('customSource').addEventListener('input', updatePreview);
 document.getElementById('fileNameTemplate').addEventListener('input', updatePreview);
+
+// Vault 文件夹选择
+document.getElementById('selectFolderBtn').addEventListener('click', handleSelectFolder);
+
+// per-round 按钮开关变更时即时通知 content.js
+document.getElementById('showRoundButtons').addEventListener('change', () => {
+  // 立即保存此设置项
+  chrome.storage.local.set({ showRoundButtons: document.getElementById('showRoundButtons').checked });
+  notifyContentScript('TOGGLE_ROUND_BUTTONS');
+});
+
+// 全量保存/下载按钮
+document.getElementById('saveAllChatBtn').addEventListener('click', () => handleAllChatAction('save'));
+document.getElementById('downloadAllChatBtn').addEventListener('click', () => handleAllChatAction('download'));
+
+/**
+ * 设置操作按钮的状态
+ * @param {boolean} loading - 是否处于加载中
+ * @param {string} statusKey - 状态文案的 i18n key
+ * @param {string} progress - 进度文案
+ */
+function setActionStatus(loading, statusKey = '', progress = '') {
+  const saveBtn = document.getElementById('saveAllChatBtn');
+  const dlBtn = document.getElementById('downloadAllChatBtn');
+  const statusEl = document.getElementById('statusMsg');
+
+  if (loading) {
+    saveBtn.disabled = true;
+    dlBtn.disabled = true;
+    statusEl.textContent = chrome.i18n.getMessage(statusKey, [progress]);
+    statusEl.className = 'status-msg success';
+  } else {
+    saveBtn.disabled = false;
+    dlBtn.disabled = false;
+    if (statusKey) {
+      showStatus(chrome.i18n.getMessage(statusKey), 'success');
+    } else {
+      statusEl.className = 'status-msg hidden';
+    }
+  }
+}
+
+/**
+ * 处理全量对话导出操作
+ * @param {string} action - 'save' | 'download'
+ */
+async function handleAllChatAction(action) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return;
+
+  setActionStatus(true, 'statusLoading', '0%');
+
+  chrome.tabs.sendMessage(tab.id, { action: 'EXTRACT_ALL_CHAT', type: action }, (response) => {
+    if (chrome.runtime.lastError) {
+      setActionStatus(false);
+      showStatus(chrome.i18n.getMessage('noChatFound'), 'error');
+      return;
+    }
+  });
+}
+
+/**
+ * 检查是否有未处理的长内容导出（popup 重新打开后恢复）
+ */
+async function checkPendingExport() {
+  try {
+    const data = await chrome.storage.session.get('pendingExport');
+    if (data.pendingExport) {
+      const { fileName, vaultName } = data.pendingExport;
+      handleLongContentSave(fileName, vaultName);
+    }
+  } catch { /* 忽略 */ }
+}
+
+/** 监听来自 content.js / background.js 的处理进度或结果 */
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.action === 'EXTRACT_PROGRESS') {
+    setActionStatus(true, 'statusLoading', message.progress);
+  } else if (message.action === 'EXTRACT_FINISHED') {
+    setActionStatus(false, 'saveSuccess');
+  } else if (message.action === 'EXTRACT_FINISHED_LONG') {
+    // 长内容已暂存，由 popup 处理 FSSA 写入或降级
+    handleLongContentSave(message.fileName, message.vaultName);
+  } else if (message.action === 'EXTRACT_ERROR') {
+    setActionStatus(false);
+    showStatus(chrome.i18n.getMessage(message.errorKey || 'noChatFound'), 'error');
+  }
+});

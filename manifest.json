@@ -4,8 +4,13 @@
   "version": "0.0.21",
   "default_locale": "zh_CN",
   "permissions": [
-    "storage"
+    "storage",
+    "clipboardWrite",
+    "downloads"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "__MSG_extTitle__"

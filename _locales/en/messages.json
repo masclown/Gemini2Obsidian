@@ -136,5 +136,74 @@
   },
   "contentNodeError": {
     "message": "Unable to locate the corresponding text content node."
+  },
+  "actionsSection": {
+    "message": "Actions"
+  },
+  "saveAllChatBtn": {
+    "message": "Save All Conversation"
+  },
+  "downloadAllChatBtn": {
+    "message": "Download All Conversation"
+  },
+  "statusLoading": {
+    "message": "Loading history $PROGRESS$...",
+    "placeholders": {
+      "PROGRESS": {
+        "content": "$1",
+        "example": "50%"
+      }
+    }
+  },
+  "statusProcessing": {
+    "message": "Processing conversation..."
+  },
+  "noChatFound": {
+    "message": "No conversation content found to save."
+  },
+  "vaultFolderLabel": {
+    "message": "Vault Folder (Optional)"
+  },
+  "vaultFolderHint": {
+    "message": "Select Obsidian Vault folder to enable direct file writing for long conversations"
+  },
+  "selectFolderBtn": {
+    "message": "Select Folder"
+  },
+  "folderSelected": {
+    "message": "Selected: $FOLDER$",
+    "placeholders": {
+      "FOLDER": {
+        "content": "$1",
+        "example": "MyVault"
+      }
+    }
+  },
+  "folderNotSelected": {
+    "message": "Not selected (long chats will be downloaded as files)"
+  },
+  "showRoundButtonsLabel": {
+    "message": "Show full export buttons in action bar"
+  },
+  "showRoundButtonsHint": {
+    "message": "Show 'Save All' and 'Download All' buttons in each AI response action bar"
+  },
+  "saveAllToObsidian": {
+    "message": "Save all conversations to Obsidian"
+  },
+  "downloadAllAsMd": {
+    "message": "Download all conversations as MD"
+  },
+  "longContentSaved": {
+    "message": "✓ Saved to Vault folder"
+  },
+  "longContentDownloaded": {
+    "message": "✓ Downloaded, please import into Obsidian"
+  },
+  "folderPermissionNeeded": {
+    "message": "Need to re-authorize Vault folder access"
+  },
+  "displaySection": {
+    "message": "Display Settings"
   }
 }

@@ -254,3 +254,146 @@ body {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.25);
 }
+
+/* ========== 功能操作区样式 ========== */
+.action-group {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.action-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  border-radius: 8px;
+  color: #f0f0f0;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.action-btn:hover {
+  background: rgba(124, 58, 237, 0.15);
+  border-color: #7c3aed;
+  transform: translateY(-1px);
+}
+
+.action-btn.primary {
+  background: rgba(124, 58, 237, 0.25);
+  border-color: #7c3aed;
+  color: #e8e0ff;
+}
+
+.action-btn.primary:hover {
+  background: rgba(124, 58, 237, 0.35);
+  box-shadow: 0 0 10px rgba(124, 58, 237, 0.2);
+}
+
+.action-btn svg {
+  flex-shrink: 0;
+}
+
+.action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+/* ========== Vault 文件夹选择器 ========== */
+.vault-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vault-folder-status {
+  flex: 1;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.45);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-folder-status.active {
+  color: #4ade80;
+}
+
+.select-folder-btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  background: rgba(124, 58, 237, 0.15);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  border-radius: 6px;
+  color: #c4b5fd;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.select-folder-btn:hover {
+  background: rgba(124, 58, 237, 0.25);
+  border-color: #7c3aed;
+  color: #e8e0ff;
+}
+
+/* ========== Toggle 开关 ========== */
+.toggle-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.toggle-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: #a5a0c0;
+}
+
+.toggle-input {
+  display: none;
+}
+
+.toggle-slider {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  transition: background 0.3s ease;
+  flex-shrink: 0;
+}
+
+.toggle-slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
+  transition: all 0.3s ease;
+}
+
+.toggle-input:checked + .toggle-slider {
+  background: rgba(124, 58, 237, 0.5);
+}
+
+.toggle-input:checked + .toggle-slider::after {
+  left: 18px;
+  background: #7c3aed;
+}

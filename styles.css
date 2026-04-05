@@ -53,3 +53,9 @@
     background-color: #5b21b6;
     transform: scale(0.98);
 }
+
+/* ========== 全量导出按钮（操作栏内嵌） ========== */
+/* 全量导出按钮的显示/隐藏通过 JS 的 applyFullExportVisibility() 控制 inline style */
+.aichat2doc-full-export {
+    /* 默认跟随平台按钮风格，无需额外样式 */
+}

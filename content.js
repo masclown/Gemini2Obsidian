@@ -12,13 +12,14 @@
  * Obsidian URI 编码后最大字符数阈值
  * 超过此长度时将使用 FSSA 直写 Vault 或下载文件作为降级方案
  * macOS/Linux 支持更长的协议 URL，Windows 受 ShellExecute 限制较低
- * 由于有 FSSA 作为可靠降级方案，此处设置为较高阈值以覆盖更多场景
+ * 由于超过 20000 字符的 URL 协议唤起在 Chrome 中常被忽略，此处调低至保守值以确保反馈
  */
-const OBSIDIAN_URL_MAX_ENCODED = 50000;
+const OBSIDIAN_URL_MAX_ENCODED = 15000;
 
 /** 默认设置值 */
 const DEFAULT_SETTINGS = {
     vaultName: 'Obsidian',
+    vaultFolderName: '',      // FSSA 授权的文件夹名称（由 popup 设置）
     fileNameMode: 'combined',
     timestampFormat: '12',
     separator: '-',
@@ -55,6 +56,36 @@ turndownService.escape = function (string) {
 
 const gfm = turndownPluginGfm.gfm;
 turndownService.use(gfm);
+
+// 增加表格单元格换行处理规则：防止单元格内的换行破坏 Markdown 表格结构
+turndownService.addRule('tableCellLineBreak', {
+    filter: ['th', 'td'],
+    replacement: function (content, node) {
+        // 将单元格内容中的换行符替换为 <br> 标签
+        const cleanedContent = content.trim()
+            .replace(/\n\s*\n/g, '<br>') // 将双换行转为 <br>
+            .replace(/\n/g, '<br>');      // 将单换行转为 <br>
+        
+        // 检查是否是当前行的第一个单元格
+        // 如果是第一个单元格，需要在前面补上 "|"
+        const isFirstCell = node.previousElementSibling === null;
+        return (isFirstCell ? '| ' : ' ') + cleanedContent + ' |';
+    }
+});
+
+// 增加数学公式处理规则：从 data-math 属性提取 LaTeX 源码
+turndownService.addRule('mathFormula', {
+    filter: (node) => node.hasAttribute('data-math'),
+    replacement: (content, node) => {
+        const math = node.getAttribute('data-math');
+        if (!math) return content;
+        
+        // 判断是块级公式还是行内公式
+        const isBlock = node.classList.contains('math-block') || node.tagName === 'DIV';
+        return isBlock ? `\n\n$$\n${math}\n$$\n\n` : `$${math}$`;
+    }
+});
+
 turndownService.addRule('fencedCodeBlock', {
     filter: (node) => node.nodeName === 'PRE' && node.firstElementChild && node.firstElementChild.nodeName === 'CODE',
     replacement: (content, node) => {
@@ -756,10 +787,11 @@ async function handleAction(actionBar, type) {
     platform.cleanDOM(clone);
     let md = turndownService.turndown(clone.innerHTML);
     
-    // 1. 确保代码块起始符前有空行，防止紧跟在列表或正文后（支持同一行粘连）
+    // 1. 确保代码块起始符前有空行，并移除起始符前的所有缩进空格
     md = md.replace(/([^\n])(\s*\`\`\`)/g, '$1\n\n$2');
+    md = md.replace(/^\s+(\`\`\`)/gm, '$1'); // 强制移除行首 ``` 前的空格
     
-    // 2. 确保代码块结束符前面没有缩进（防止 ``` 被误认为代码内容），且后面有空行
+    // 2. 确保代码块结束符前面没有缩进，且后面有空行
     md = md.replace(/\n\s+(\`\`\`)\n/g, '\n$1\n\n');
     
     if (type === 'save') await performSave(md);
@@ -804,38 +836,41 @@ async function handleExtractAll(actionType) {
         let md = turndownService.turndown(clone.innerHTML);
         if (!md?.trim()) return;
 
-        // 确保代码块前面有空行
-        md = md.replace(/([^\n])\s*\n(\`\`\`)/g, '$1\n\n$2');
+        // 提取时间戳（仅针对 Gemini 平台）
+        let timeStr = '';
+        if (isUser && platform.name === 'Gemini') {
+            const timeMatch = md.match(/(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})/);
+            if (timeMatch) {
+                timeStr = `${timeMatch[1]}\n\n`;
+                // 移除时间戳，并清理前后的空行
+                md = md.replace(/\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}/, '');
+            }
+            // 彻底清理“你说”和多余空行
+            md = md.replace(/\n*(你说|You said)\n*/g, '\n').trim();
+        }
+
+        // 1. 确保代码块起始符前有空行，并移除起始符前的所有缩进空格
+        md = md.replace(/([^\n])(\s*\`\`\`)/g, '$1\n\n$2');
+        md = md.replace(/^\s+(\`\`\`)/gm, '$1'); 
 
         let h1 = ''; if (isUser) { round++; h1 = `# 第 ${round} 轮对话\n\n`; }
-        const h2 = isUser ? `## 我：\n\n` : `## ${platform.name}\n\n`;
-        fullMd += `${h1}${h2}${md}\n\n---\n\n`;
+        const h2 = isUser ? `## 我\n\n` : `## ${platform.name}\n\n`;
+        fullMd += `${h1}${timeStr}${h2}${md}\n\n---\n\n`;
     });
 
     // 4. 执行结果
     try {
         const settings = await getSettings();
         const preFile = await generateFileName(settings);
+        
         if (actionType === 'download') {
-            chrome.runtime.sendMessage({ action: 'DOWNLOAD_FILE', content: fullMd, fileName: `${preFile}.md` });
+            await performDownload(fullMd, preFile);
             chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
         } else {
-            // Obsidian 保存：根据编码后长度决定使用 URL 直达 还是 暂存+FSSA/下载
-            const encodedMd = encodeURIComponent(fullMd);
-            if (encodedMd.length < OBSIDIAN_URL_MAX_ENCODED) {
-                // 短内容：直接通过 obsidian://new 协议跳转
-                const url = `obsidian://new?vault=${encodeURIComponent(settings.vaultName || 'Obsidian')}&name=${encodeURIComponent(preFile)}&content=${encodedMd}`;
-                chrome.runtime.sendMessage({ action: 'OPEN_OBSIDIAN', url });
+            await performSave(fullMd, preFile);
+            // 注意：FSSA 路径下 EXTRACT_FINISHED 将由 popup 完成写入后发出
+            if (!settings.vaultFolderName && encodeURIComponent(fullMd).length < OBSIDIAN_URL_MAX_ENCODED) {
                 chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
-            } else {
-                // 长内容：暂存到 session，由 popup 通过 FSSA 写入 Vault 或降级下载
-                chrome.runtime.sendMessage({
-                    action: 'STORE_EXPORT_CONTENT',
-                    content: fullMd,
-                    fileName: `${preFile}.md`,
-                    vaultName: settings.vaultName || 'Obsidian'
-                });
-                // EXTRACT_FINISHED_LONG 将由 background.js 发出
             }
         }
     } catch (err) { chrome.runtime.sendMessage({ action: 'EXTRACT_ERROR', errorKey: 'saveFailed' }); }
@@ -869,18 +904,30 @@ async function generateFileName(settings) {
 async function performSave(content, preFile, preVault) {
     const settings = await getSettings();
     const vault = preVault || settings.vaultName || 'Obsidian';
-    const name = preFile || await generateFileName(settings);
+    const fileName = preFile || await generateFileName(settings);
+    
+    // 优先检查是否已授权 FSSA 文件夹
+    const hasFolder = !!settings.vaultFolderName;
     const encoded = encodeURIComponent(content);
-    const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(name)}&content=${encoded}`;
 
-    const trigger = (target) => { const a = document.createElement('a'); a.href = target; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 200); };
-
-    if (url.length > OBSIDIAN_URL_MAX_ENCODED) {
-        try {
-            await navigator.clipboard.writeText(content);
-            trigger(`obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(name)}&content=${encodeURIComponent(chrome.i18n.getMessage('clipboardNotice'))}`);
-        } catch { trigger(url); }
-    } else { trigger(url); }
+    if (!hasFolder && encoded.length < OBSIDIAN_URL_MAX_ENCODED) {
+        // 无文件夹且内容短：传统方案，直接通过 URI 协议唤起 Obsidian 并创建笔记
+        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(fileName)}&content=${encoded}`;
+        const a = document.createElement('a'); a.href = url; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 200);
+    } else {
+        // FSSA 方案或长内容降级：先将内容暂存到 session storage
+        chrome.runtime.sendMessage({
+            action: 'STORE_EXPORT_CONTENT',
+            content: content,
+            fileName: `${fileName}.md`,
+            vaultName: vault
+        });
+        // 页面反馈：告知用户后续操作
+        const noticeMsg = hasFolder 
+            ? `对话已就绪，请点击浏览器右上角插件图标，即可将文件直接存入：${settings.vaultFolderName}`
+            : (chrome.i18n.getMessage('longContentNotice') || '内容过长，请点击插件图标以继续保存。');
+        alert(noticeMsg);
+    }
 }
 
 /** 辅助功能：执行下载 */

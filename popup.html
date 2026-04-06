@@ -64,7 +64,17 @@
         <span id="vaultFolderStatus" class="vault-folder-status" data-i18n="folderNotSelected">未选择（长对话将下载为文件）</span>
         <button id="selectFolderBtn" class="select-folder-btn" data-i18n="selectFolderBtn">选择文件夹</button>
       </div>
+      <div id="relativePathGroup" class="setting-group sub-setting" style="display: none; margin-top: 8px;">
+        <label class="setting-label small" for="vaultRelativePath">
+          <span data-i18n="vaultRelativePathLabel">库内相对路径 (可选)</span>
+        </label>
+        <input type="text" id="vaultRelativePath" class="setting-input small" data-i18n-placeholder="vaultRelativePathPlaceholder" placeholder="例如：AI/Gemini" spellcheck="false">
+      </div>
       <p class="setting-hint" data-i18n="vaultFolderHint">选择 Obsidian Vault 文件夹后，长对话可直接写入该文件夹</p>
+      <div id="savePathPreviewRow" class="save-path-display" style="display: none;">
+        <span class="preview-label" data-i18n="savePathLabel">保存路径：</span>
+        <span id="savePathPreview" class="path-text">/</span>
+      </div>
     </div>
 
     <div class="section-divider"></div>
@@ -134,8 +144,10 @@
 
     <!-- 文件名预览 -->
     <div class="preview-box">
-      <span class="preview-label" data-i18n="previewLabel">预览：</span>
-      <span id="fileNamePreview" class="preview-text">202603240809-Gemini对话记录</span>
+      <div class="preview-row">
+        <span class="preview-label" data-i18n="previewLabel">预览：</span>
+        <span id="fileNamePreview" class="preview-text">202603240809-Gemini对话记录</span>
+      </div>
     </div>
 
     <!-- ===== 显示设置 ===== -->

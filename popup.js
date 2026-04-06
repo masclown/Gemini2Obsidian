@@ -13,6 +13,8 @@
 /** 默认设置值 */
 const DEFAULT_SETTINGS = {
   vaultName: 'Obsidian',
+  vaultFolderName: '',
+  vaultRelativePath: '',          // Vault 内的相对路径（例如 AI/Gemini）
   fileNameMode: 'combined',       // 'combined' | 'template'
   timestampFormat: '12',          // '14' | '12' | '8' | 'none'
   separator: '-',                 // '-' | '_' | ' ' | ''
@@ -144,8 +146,28 @@ function generatePreview() {
 }
 
 /** 更新预览显示 */
-function updatePreview() {
-  document.getElementById('fileNamePreview').textContent = generatePreview();
+async function updatePreview() {
+  const fileName = generatePreview();
+  document.getElementById('fileNamePreview').textContent = fileName;
+
+  // 实时显示保存路径预览
+  chrome.storage.local.get(['vaultFolderName', 'vaultRelativePath'], (res) => {
+    const pathRow = document.getElementById('savePathPreviewRow');
+    const pathText = document.getElementById('savePathPreview');
+    
+    if (res.vaultFolderName) {
+      const relPath = document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, '');
+      // 拼接一个更像“绝对路径”的字符串，由授权的根文件夹开始
+      const fullPath = '/' + [res.vaultFolderName, relPath, fileName + '.md']
+        .filter(p => p)
+        .join('/'); 
+      
+      pathText.textContent = fullPath;
+      pathRow.style.display = 'flex';
+    } else {
+      pathRow.style.display = 'none';
+    }
+  });
 }
 
 /** 根据文件名模式切换显示/隐藏对应的设置区域 */
@@ -171,6 +193,7 @@ function toggleSourceMode() {
 function loadSettings() {
   chrome.storage.local.get(DEFAULT_SETTINGS, (result) => {
     document.getElementById('vaultName').value = result.vaultName || DEFAULT_SETTINGS.vaultName;
+    document.getElementById('vaultRelativePath').value = result.vaultRelativePath || '';
     document.getElementById('fileNameMode').value = result.fileNameMode || DEFAULT_SETTINGS.fileNameMode;
     document.getElementById('timestampFormat').value = result.timestampFormat || DEFAULT_SETTINGS.timestampFormat;
     document.getElementById('separator').value = result.separator !== undefined ? result.separator : DEFAULT_SETTINGS.separator;
@@ -198,6 +221,7 @@ function saveSettings() {
 
   const settings = {
     vaultName,
+    vaultRelativePath: document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, ''), // 去除首尾斜杠
     fileNameMode: document.getElementById('fileNameMode').value,
     timestampFormat: document.getElementById('timestampFormat').value,
     separator: document.getElementById('separator').value,
@@ -269,12 +293,15 @@ async function initVaultFolderUI() {
  */
 function updateFolderStatus(folderName, active) {
   const statusEl = document.getElementById('vaultFolderStatus');
+  const pathGroup = document.getElementById('relativePathGroup');
   if (active) {
     statusEl.textContent = chrome.i18n.getMessage('folderSelected', [folderName]) || `已选择：${folderName}`;
     statusEl.classList.add('active');
+    if (pathGroup) pathGroup.style.display = 'block';
   } else {
     statusEl.textContent = chrome.i18n.getMessage('folderNotSelected') || '未选择（长对话将下载为文件）';
     statusEl.classList.remove('active');
+    if (pathGroup) pathGroup.style.display = 'none';
   }
 }
 
@@ -289,6 +316,12 @@ async function handleSelectFolder() {
       startIn: 'documents'
     });
     await storeHandle('vaultDir', dirHandle);
+    
+    // 同步到 storage，以便 content.js 知道可以走 FSSA 路径
+    chrome.storage.local.set({ 
+      vaultFolderName: dirHandle.name 
+    });
+    
     updateFolderStatus(dirHandle.name, true);
     showStatus(chrome.i18n.getMessage('saveSuccess'), 'success');
   } catch (err) {
@@ -308,17 +341,34 @@ async function handleSelectFolder() {
 async function writeToVault(content, fileName) {
   try {
     const dirHandle = await getHandle('vaultDir');
-    if (!dirHandle) return false;
+    if (!dirHandle) {
+        console.warn('FSSA: 未能获取目录句柄');
+        return false;
+    }
 
     // 检查/请求权限
     const perm = await dirHandle.requestPermission({ mode: 'readwrite' });
     if (perm !== 'granted') {
+      console.warn('FSSA: 权限被拒绝');
       showStatus(chrome.i18n.getMessage('folderPermissionNeeded'), 'error');
       return false;
     }
 
-    // 写入文件
-    const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+    // 获取相对路径设置并进入子文件夹
+    const settings = await chrome.storage.local.get(['vaultRelativePath']);
+    let targetDirHandle = dirHandle;
+    
+    if (settings.vaultRelativePath) {
+        // 将路径按 / 分割，过滤空字符串
+        const parts = settings.vaultRelativePath.split('/').filter(p => p.trim());
+        for (const part of parts) {
+            // 逐级获取或创建子文件夹
+            targetDirHandle = await targetDirHandle.getDirectoryHandle(part, { create: true });
+        }
+    }
+
+    // 在目标目录下创建并写入文件
+    const fileHandle = await targetDirHandle.getFileHandle(fileName, { create: true });
     const writable = await fileHandle.createWritable();
     await writable.write(content);
     await writable.close();
@@ -334,11 +384,15 @@ async function writeToVault(content, fileName) {
  * @param {string} vaultName - Vault 名称
  * @param {string} [fileName] - 文件名（不含扩展名），不传则仅打开 Vault
  */
-function openObsidianNote(vaultName, fileName) {
+async function openObsidianNote(vaultName, fileName) {
+  const settings = await chrome.storage.local.get(['vaultRelativePath']);
   let url;
   if (fileName) {
     const noteName = fileName.replace(/\.md$/i, '');
-    url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(noteName)}`;
+    // 拼接相对路径
+    const relPath = settings.vaultRelativePath ? settings.vaultRelativePath + '/' : '';
+    const fullPath = relPath + noteName;
+    url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(fullPath)}`;
   } else {
     url = `obsidian://open?vault=${encodeURIComponent(vaultName)}`;
   }
@@ -370,7 +424,7 @@ async function handleLongContentSave(fileName, vaultName) {
     const written = await writeToVault(content, fileName);
     if (written) {
       // 写入成功：打开 Obsidian 中的笔记
-      openObsidianNote(vaultName, fileName);
+      await openObsidianNote(vaultName, fileName);
       setActionStatus(false, 'longContentSaved');
     } else {
       // FSSA 不可用或失败：降级为下载文件 + 打开 Vault
@@ -379,7 +433,7 @@ async function handleLongContentSave(fileName, vaultName) {
         content: content,
         fileName: fileName
       });
-      openObsidianNote(vaultName);
+      await openObsidianNote(vaultName);
       setActionStatus(false, 'longContentDownloaded');
     }
 
@@ -414,6 +468,7 @@ document.getElementById('timestampFormat').addEventListener('change', updatePrev
 document.getElementById('separator').addEventListener('change', updatePreview);
 document.getElementById('customSource').addEventListener('input', updatePreview);
 document.getElementById('fileNameTemplate').addEventListener('input', updatePreview);
+document.getElementById('vaultRelativePath').addEventListener('input', updatePreview); // 相对路径变更同步预览
 
 // Vault 文件夹选择
 document.getElementById('selectFolderBtn').addEventListener('click', handleSelectFolder);
@@ -477,13 +532,28 @@ async function handleAllChatAction(action) {
 
 /**
  * 检查是否有未处理的长内容导出（popup 重新打开后恢复）
+ * 为了确保 FSSA 权限请求有用户手势，我们不自动执行，而是显示一个明显的按钮提示
  */
 async function checkPendingExport() {
   try {
     const data = await chrome.storage.session.get('pendingExport');
     if (data.pendingExport) {
       const { fileName, vaultName } = data.pendingExport;
-      handleLongContentSave(fileName, vaultName);
+      
+      // 改变全量导出按钮的状态，引导用户点击以触发权限和保存
+      const saveBtn = document.getElementById('saveAllChatBtn');
+      const btnText = saveBtn.querySelector('span');
+      if (btnText) btnText.textContent = "完成保存到 Obsidian";
+      saveBtn.classList.add('pulse-animation');
+      
+      // 修改按钮点击行为：如果存在 pendingExport，点击它将执行保存
+      const originalOnclick = saveBtn.onclick;
+      saveBtn.onclick = async (e) => {
+          e.preventDefault();
+          await handleLongContentSave(fileName, vaultName);
+          // 延迟刷新，让用户看到成功状态
+          setTimeout(() => { location.reload(); }, 1500);
+      };
     }
   } catch { /* 忽略 */ }
 }

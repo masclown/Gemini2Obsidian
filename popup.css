@@ -154,13 +154,20 @@ body {
 /* ========== 预览框 ========== */
 .preview-box {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
   background: rgba(124, 58, 237, 0.08);
   border: 1px solid rgba(124, 58, 237, 0.2);
   border-radius: 8px;
   overflow: hidden;
+}
+
+.preview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
 }
 
 .preview-label {
@@ -168,6 +175,7 @@ body {
   color: #a78bfa;
   white-space: nowrap;
   flex-shrink: 0;
+  padding-top: 1px;
 }
 
 .preview-text {
@@ -177,6 +185,36 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+}
+
+.preview-text.small-path {
+  font-size: 10.5px;
+  color: rgba(212, 200, 240, 0.7);
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.3;
+}
+
+/* ========== 保存路径显示 (Vault 文件夹下方) ========== */
+.save-path-display {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: rgba(124, 58, 237, 0.05);
+  border-left: 2px solid #7c3aed;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.save-path-display .path-text {
+  font-size: 10.5px;
+  color: #a78bfa;
+  font-family: 'Consolas', 'Monaco', monospace;
+  word-break: break-all;
+  line-height: 1.4;
+  opacity: 0.85;
 }
 
 /* ========== 按钮 ========== */
@@ -396,4 +434,33 @@ body {
 .toggle-input:checked + .toggle-slider::after {
   left: 18px;
   background: #7c3aed;
+}
+
+/* ========== 子设置项样式 ========== */
+.sub-setting {
+  padding-left: 20px;
+  border-left: 1px solid rgba(124, 58, 237, 0.2);
+}
+
+.setting-label.small {
+  font-size: 11px;
+}
+
+.setting-input.small {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* ========== 脉冲动画（用于引导用户点击图标） ========== */
+@keyframes pulse-highlight {
+  0% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.7); transform: scale(1); }
+  70% { box-shadow: 0 0 0 10px rgba(124, 58, 237, 0); transform: scale(1.02); }
+  100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0); transform: scale(1); }
+}
+
+.pulse-animation {
+  animation: pulse-highlight 2s infinite;
+  background: rgba(124, 58, 237, 0.4) !important;
+  border-color: #a78bfa !important;
+  color: #ffffff !important;
 }

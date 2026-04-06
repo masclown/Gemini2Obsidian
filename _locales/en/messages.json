@@ -95,6 +95,9 @@
   "previewLabel": {
     "message": "Preview:"
   },
+  "savePathLabel": {
+    "message": "Save Path:"
+  },
   "saveBtn": {
     "message": "Save Settings"
   },
@@ -167,6 +170,12 @@
   "vaultFolderHint": {
     "message": "Select Obsidian Vault folder to enable direct file writing for long conversations"
   },
+  "vaultRelativePathLabel": {
+    "message": "Relative Path within Vault (Optional)"
+  },
+  "vaultRelativePathPlaceholder": {
+    "message": "e.g., AI/Gemini"
+  },
   "selectFolderBtn": {
     "message": "Select Folder"
   },
@@ -202,6 +211,9 @@
   },
   "folderPermissionNeeded": {
     "message": "Need to re-authorize Vault folder access"
+  },
+  "longContentNotice": {
+    "message": "The conversation is too long to open Obsidian directly.\nIt has been saved temporarily; please click the extension icon to complete the save."
   },
   "displaySection": {
     "message": "Display Settings"

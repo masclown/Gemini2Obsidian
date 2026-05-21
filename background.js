@@ -11,7 +11,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (message.action === 'OPEN_OBSIDIAN') {
     handleOpenObsidian(message, sender, sendResponse);
   } else if (message.action === 'STORE_EXPORT_CONTENT') {
-    handleStoreExportContent(message, sendResponse);
+    handleStoreExportContent(message, sender, sendResponse);
   }
   return true;
 });
@@ -49,17 +49,136 @@ function handleOpenObsidian(message, sender, sendResponse) {
   sendResponse({ status: 'ok' });
 }
 
+// ========== IndexedDB 工具函数（用于 Service Worker 存取 FileSystemDirectoryHandle）==========
+
 /**
- * 处理长内容暂存请求 - 将全量对话内容存入 chrome.storage.session
- * 并通知 popup（如果已打开）进行 FSSA 写入或降级处理
- * @param {Object} message - 消息对象，包含 content、fileName、vaultName
+ * 打开或创建 IndexedDB 数据库
+ * @returns {Promise<IDBDatabase>} 数据库实例
+ */
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('AIchat2doc', 1);
+    request.onupgradeneeded = (event) => {
+      event.target.result.createObjectStore('handles');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/**
+ * 从 IndexedDB 获取 FileSystemDirectoryHandle
+ * @param {string} key - 存储键名
+ * @returns {Promise<FileSystemDirectoryHandle|null>} 目录句柄或 null
+ */
+async function getHandle(key) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readonly');
+    const request = tx.objectStore('handles').get(key);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// ========== 后台直写 Vault 工具函数 ==========
+
+/**
+ * 后台直接尝试将 Markdown 内容写入 Vault 文件夹（仅当已获静默授权时成功）
+ * @param {string} content - Markdown 内容
+ * @param {string} fileName - 文件名
+ * @returns {Promise<boolean>} 是否写入成功
+ */
+async function writeToVaultBackground(content, fileName) {
+  try {
+    const dirHandle = await getHandle('vaultDir');
+    if (!dirHandle) {
+      console.warn('Background FSSA: 未能获取目录句柄');
+      return false;
+    }
+
+    // 检查权限 - 后台无法使用 requestPermission，因此必须在 queryPermission 返回 granted 时才能直写
+    const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+    if (perm !== 'granted') {
+      console.warn('Background FSSA: 权限非 granted，状态为:', perm);
+      return false;
+    }
+
+    // 读取相对路径设置并逐级进入/创建文件夹
+    const settings = await chrome.storage.local.get(['vaultRelativePath']);
+    let targetDirHandle = dirHandle;
+    
+    if (settings.vaultRelativePath) {
+      const parts = settings.vaultRelativePath.split('/').filter(p => p.trim());
+      for (const part of parts) {
+        targetDirHandle = await targetDirHandle.getDirectoryHandle(part, { create: true });
+      }
+    }
+
+    // 创建文件并写入
+    const fileHandle = await targetDirHandle.getFileHandle(fileName, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+    return true;
+  } catch (err) {
+    console.error('Background FSSA 写入 Vault 失败:', err);
+    return false;
+  }
+}
+
+/**
+ * 后台静默唤起 Obsidian 笔记
+ * @param {string} vaultName - Vault 名称
+ * @param {string} fileName - 文件名
+ * @param {number} tabId - 目标标签页 ID
+ */
+async function openObsidianNoteBackground(vaultName, fileName, tabId) {
+  const settings = await chrome.storage.local.get(['vaultRelativePath']);
+  const noteName = fileName.replace(/\.md$/i, '');
+  const relPath = settings.vaultRelativePath ? settings.vaultRelativePath + '/' : '';
+  const fullPath = relPath + noteName;
+  const url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(fullPath)}`;
+  
+  chrome.tabs.update(tabId, { url });
+}
+
+/**
+ * 处理长内容暂存与保存请求
+ * 先尝试在 Service Worker 后台利用已授权的 FSSA 句柄静默写入文件。
+ * 若成功写入，则直接唤起 Obsidian 笔记，不弹出悬浮窗；
+ * 若失败（如无权限），则将内容存入 session 暂存，并调用 openPopup 引导用户在 popup 中点击授权。
+ * @param {Object} message - 消息对象
+ * @param {Object} sender - 发送者信息
  * @param {Function} sendResponse - 响应回调
  */
-function handleStoreExportContent(message, sendResponse) {
+async function handleStoreExportContent(message, sender, sendResponse) {
   const { content, fileName, vaultName } = message;
+  const tabId = sender.tab ? sender.tab.id : null;
+
+  try {
+    // 1. 尝试在后台直接静默直写
+    const written = await writeToVaultBackground(content, fileName);
+    if (written && tabId) {
+      console.log('Background FSSA: 静默直写成功，直接唤起 Obsidian');
+      await openObsidianNoteBackground(vaultName, fileName, tabId);
+      sendResponse({ status: 'success', direct: true });
+      return;
+    }
+  } catch (err) {
+    console.warn('Background FSSA: 静默直写尝试中出错，将退回到弹窗流程', err);
+  }
+
+  // 2. 静默直写失败，转入原来的暂存弹窗流程
   chrome.storage.session.set({
     pendingExport: { content, fileName, vaultName }
   }, () => {
+    // 尝试自动弹出扩展悬浮窗，进一步简化大长篇的直写流程
+    if (chrome.action && typeof chrome.action.openPopup === 'function') {
+      chrome.action.openPopup().catch(() => {
+        // 忽略某些无用户手势限制下的静默报错
+      });
+    }
     // 转发给 popup（如已打开），通知长内容已就绪
     chrome.runtime.sendMessage({
       action: 'EXTRACT_FINISHED_LONG',
@@ -67,8 +186,8 @@ function handleStoreExportContent(message, sendResponse) {
       vaultName
     }).catch(() => {
       // popup 未打开时会报错，忽略即可
-      // 下次 popup 打开时会检测 pendingExport
+      // 下次 popup 打开时会检测 pendingExport 并继续处理
     });
+    sendResponse({ status: 'stored', direct: false });
   });
-  sendResponse({ status: 'stored' });
 }

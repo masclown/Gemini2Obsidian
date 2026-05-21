@@ -338,7 +338,14 @@ async function handleSelectFolder() {
  * @param {string} fileName - 文件名（含 .md 扩展名）
  * @returns {boolean} 是否写入成功
  */
-async function writeToVault(content, fileName) {
+/**
+ * 将 Markdown 内容直接写入 Vault 文件夹
+ * @param {string} content - Markdown 内容
+ * @param {string} fileName - 文件名（含 .md 扩展名）
+ * @param {boolean} autoTrigger - 是否为自动尝试模式。若是，仅查询权限，而不进行可能报错的交互式请求。
+ * @returns {Promise<boolean>} 是否写入成功
+ */
+async function writeToVault(content, fileName, autoTrigger = false) {
   try {
     const dirHandle = await getHandle('vaultDir');
     if (!dirHandle) {
@@ -347,11 +354,20 @@ async function writeToVault(content, fileName) {
     }
 
     // 检查/请求权限
-    const perm = await dirHandle.requestPermission({ mode: 'readwrite' });
-    if (perm !== 'granted') {
-      console.warn('FSSA: 权限被拒绝');
-      showStatus(chrome.i18n.getMessage('folderPermissionNeeded'), 'error');
-      return false;
+    let perm;
+    if (autoTrigger) {
+      perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') {
+        console.warn('FSSA: 自动模式下权限未授予，需要用户手势激活');
+        return false;
+      }
+    } else {
+      perm = await dirHandle.requestPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') {
+        console.warn('FSSA: 权限被拒绝');
+        showStatus(chrome.i18n.getMessage('folderPermissionNeeded'), 'error');
+        return false;
+      }
     }
 
     // 获取相对路径设置并进入子文件夹
@@ -408,26 +424,40 @@ async function openObsidianNote(vaultName, fileName) {
  * 优先使用 FSSA 直写 Vault 文件夹，失败时降级为下载文件 + 打开 Vault
  * @param {string} fileName - 文件名
  * @param {string} vaultName - Vault 名称
+ * @param {boolean} autoTrigger - 是否为自动尝试模式。如果是，当权限不足时不会执行降级下载。
+ * @returns {Promise<boolean>} 保存是否成功完成（如果为自动尝试且由于权限问题未写入，返回 false）
  */
-async function handleLongContentSave(fileName, vaultName) {
+async function handleLongContentSave(fileName, vaultName, autoTrigger = false) {
   try {
     // 从 session 读取暂存的内容
     const data = await chrome.storage.session.get('pendingExport');
     if (!data.pendingExport) {
-      setActionStatus(false);
-      showStatus(chrome.i18n.getMessage('noChatFound'), 'error');
-      return;
+      if (!autoTrigger) {
+        setActionStatus(false);
+        showStatus(chrome.i18n.getMessage('noChatFound'), 'error');
+      }
+      return false;
     }
     const { content } = data.pendingExport;
 
     // 尝试 FSSA 直写
-    const written = await writeToVault(content, fileName);
+    const written = await writeToVault(content, fileName, autoTrigger);
     if (written) {
       // 写入成功：打开 Obsidian 中的笔记
       await openObsidianNote(vaultName, fileName);
-      setActionStatus(false, 'longContentSaved');
+      if (!autoTrigger) {
+        setActionStatus(false, 'longContentSaved');
+      }
+      // 清除暂存
+      chrome.storage.session.remove('pendingExport');
+      return true;
     } else {
-      // FSSA 不可用或失败：降级为下载文件 + 打开 Vault
+      // 如果是自动尝试，并且没有成功写入（主要是权限问题），则不能在此处执行降级（因为还没给用户点击的机会）
+      if (autoTrigger) {
+        return false;
+      }
+      
+      // 用户手动点击且 FSSA 不可用或失败：降级为下载文件 + 打开 Vault
       chrome.runtime.sendMessage({
         action: 'DOWNLOAD_FILE',
         content: content,
@@ -435,14 +465,18 @@ async function handleLongContentSave(fileName, vaultName) {
       });
       await openObsidianNote(vaultName);
       setActionStatus(false, 'longContentDownloaded');
+      
+      // 清除暂存
+      chrome.storage.session.remove('pendingExport');
+      return true;
     }
-
-    // 清除暂存
-    chrome.storage.session.remove('pendingExport');
   } catch (err) {
     console.error('长内容保存失败:', err);
-    setActionStatus(false);
-    showStatus(chrome.i18n.getMessage('saveFailed', [err.message || '']), 'error');
+    if (!autoTrigger) {
+      setActionStatus(false);
+      showStatus(chrome.i18n.getMessage('saveFailed', [err.message || '']), 'error');
+    }
+    return false;
   }
 }
 
@@ -532,7 +566,8 @@ async function handleAllChatAction(action) {
 
 /**
  * 检查是否有未处理的长内容导出（popup 重新打开后恢复）
- * 为了确保 FSSA 权限请求有用户手势，我们不自动执行，而是显示一个明显的按钮提示
+ * 优先进行自动保存（若已获文件夹授权，直接后台写入并唤起 Obsidian 后自关闭 popup）；
+ * 若无权限，则修改全量导出按钮为“完成保存到 Obsidian”以引导用户点击。
  */
 async function checkPendingExport() {
   try {
@@ -540,22 +575,32 @@ async function checkPendingExport() {
     if (data.pendingExport) {
       const { fileName, vaultName } = data.pendingExport;
       
-      // 改变全量导出按钮的状态，引导用户点击以触发权限和保存
+      // 尝试静默自动保存
+      const autoSuccess = await handleLongContentSave(fileName, vaultName, true);
+      if (autoSuccess) {
+        // 静默保存成功，直接自动关闭 popup
+        window.close();
+        return;
+      }
+      
+      // 自动保存失败（通常是需要授权），改变全量导出按钮的状态，引导用户点击以触发权限和保存
       const saveBtn = document.getElementById('saveAllChatBtn');
       const btnText = saveBtn.querySelector('span');
       if (btnText) btnText.textContent = "完成保存到 Obsidian";
       saveBtn.classList.add('pulse-animation');
       
       // 修改按钮点击行为：如果存在 pendingExport，点击它将执行保存
-      const originalOnclick = saveBtn.onclick;
       saveBtn.onclick = async (e) => {
           e.preventDefault();
-          await handleLongContentSave(fileName, vaultName);
+          // 手动保存，autoTrigger = false
+          await handleLongContentSave(fileName, vaultName, false);
           // 延迟刷新，让用户看到成功状态
           setTimeout(() => { location.reload(); }, 1500);
       };
     }
-  } catch { /* 忽略 */ }
+  } catch (err) {
+    console.error('检查未处理导出失败:', err);
+  }
 }
 
 /** 监听来自 content.js / background.js 的处理进度或结果 */
@@ -566,7 +611,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     setActionStatus(false, 'saveSuccess');
   } else if (message.action === 'EXTRACT_FINISHED_LONG') {
     // 长内容已暂存，由 popup 处理 FSSA 写入或降级
-    handleLongContentSave(message.fileName, message.vaultName);
+    // 先尝试自动保存，如果已经获得授权则可以直接静默完成保存并关闭 popup
+    (async () => {
+      const autoSuccess = await handleLongContentSave(message.fileName, message.vaultName, true);
+      if (autoSuccess) {
+        window.close();
+      } else {
+        // 自动保存失败，退回并引导用户手动点击
+        const saveBtn = document.getElementById('saveAllChatBtn');
+        const btnText = saveBtn.querySelector('span');
+        if (btnText) btnText.textContent = "完成保存到 Obsidian";
+        saveBtn.classList.add('pulse-animation');
+        saveBtn.onclick = async (e) => {
+            e.preventDefault();
+            await handleLongContentSave(message.fileName, message.vaultName, false);
+            setTimeout(() => { location.reload(); }, 1500);
+        };
+      }
+    })();
   } else if (message.action === 'EXTRACT_ERROR') {
     setActionStatus(false);
     showStatus(chrome.i18n.getMessage(message.errorKey || 'noChatFound'), 'error');

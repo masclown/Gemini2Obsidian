@@ -103,10 +103,87 @@ const PLATFORMS = {
     gemini: {
         name: 'Gemini',
         match: () => window.location.hostname.includes('gemini.google.com'),
-        getChatTitle: () => document.querySelector('[data-test-id="conversation-title"]')?.textContent.trim() || document.title.replace(/ - Google Gemini$/, '').trim(),
-        getCopyButtons: () => document.querySelectorAll('button[data-test-id="copy-button"]'),
-        getActionBar: (btn) => btn.closest('.buttons-container-v2, .actions-container-v2, .more-menu-button-container') || btn.parentElement.parentElement,
-        hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="gemini-to-obsidian-btn"]') || (actionBar.parentElement && actionBar.parentElement.querySelector('[data-test-id="gemini-to-obsidian-btn"]')),
+        /**
+         * 获取 Gemini 当前会话标题
+         * @returns {string} 会话标题或默认值
+         */
+        getChatTitle: () => document.querySelector('[data-test-id="conversation-title"], a[aria-current="page"] [class*="title"], h2[class*="title"]')?.textContent.trim() || document.title.replace(/ - (Google Gemini|Gemini).*$/, '').trim(),
+        /**
+         * 获取页面中的复制按钮，使用多重兼容策略（属性、Aria标签及图标文本内容匹配）
+         * @returns {Array<HTMLElement>} 复制按钮节点数组
+         */
+        getCopyButtons: () => {
+            // 限制只在 AI 回复容器中查找复制按钮，防止出现在用户发送的消息下方
+            const aiContainers = Array.from(document.querySelectorAll('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"]'));
+            if (aiContainers.length === 0) return [];
+            
+            // 1. 尝试使用传统的 data-test-id 和 data-testid
+            let btns = [];
+            aiContainers.forEach(container => {
+                const found = container.querySelectorAll('button[data-test-id="copy-button"], button[data-testid="copy-button"]');
+                btns.push(...Array.from(found));
+            });
+            if (btns.length > 0) return btns;
+
+            // 2. 尝试使用常见语言的 aria-label 属性匹配
+            const ariaSelectors = [
+                'button[aria-label*="Copy" i]',
+                'button[aria-label*="copy" i]',
+                'button[aria-label*="复制"]',
+                'button[aria-label*="複製"]',
+                'button[aria-label*="コピー"]',
+                'button[aria-label*="복사"]',
+                '[role="button"][aria-label*="Copy" i]',
+                '[role="button"][aria-label*="复制"]'
+            ];
+            for (const selector of ariaSelectors) {
+                const candidates = [];
+                aiContainers.forEach(container => {
+                    const elements = container.querySelectorAll(selector);
+                    if (elements.length > 0) {
+                        candidates.push(...Array.from(elements));
+                    }
+                });
+                if (candidates.length > 0) return candidates;
+            }
+
+            // 3. 终极匹配：在 model-response 内部查找包含 "content_copy" 标志文本的按钮元素
+            const candidates = [];
+            aiContainers.forEach(res => {
+                const buttons = res.querySelectorAll('button, [role="button"]');
+                buttons.forEach(btn => {
+                    const text = (btn.textContent || '').trim();
+                    if (text.includes('content_copy') || text.toLowerCase() === 'copy') {
+                        candidates.push(btn);
+                        return;
+                    }
+                    const iconEl = btn.querySelector('mat-icon, .mat-icon, google-symbols, .google-symbols, svg');
+                    if (iconEl) {
+                        const iconText = (iconEl.textContent || '').trim();
+                        if (iconText.includes('content_copy') || iconText.toLowerCase() === 'copy') {
+                            candidates.push(btn);
+                            return;
+                        }
+                    }
+                });
+            });
+            return Array.from(new Set(candidates));
+        },
+        /**
+         * 获取复制按钮对应的操作栏容器
+         * @param {HTMLElement} btn - 复制按钮元素
+         * @returns {HTMLElement} 操作栏容器节点
+         */
+        getActionBar: (btn) => btn.closest('.buttons-container-v2, .actions-container-v2, .more-menu-button-container, [role="toolbar"], .message-actions') || btn.parentElement,
+        /**
+         * 检查操作栏中是否已经注入了保存/导出按钮（以 model-response 容器为单位进行防重校验）
+         * @param {HTMLElement} actionBar - 操作栏元素
+         * @returns {boolean} 是否已注入
+         */
+        hasInjected: (actionBar) => {
+            const container = actionBar.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"]') || actionBar;
+            return !!container.querySelector('[data-test-id="gemini-to-obsidian-btn"]');
+        },
         inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
             const createBtn = (originalBtn, title, svgPath, id, handler, extraClass) => {
                 const btn = originalBtn.cloneNode(true);
@@ -217,31 +294,47 @@ const PLATFORMS = {
                 }
             });
         },
-        /** 获取所有对话轮次节点（用于 per-round 按钮注入） */
+        /**
+         * 获取所有对话轮次节点，用于全量提取
+         * 支持最新的包含 model 和 user role 属性的节点，并向前检索对应的用户问题
+         * @returns {Array<{userNode: HTMLElement, aiNode: HTMLElement, anchorNode: HTMLElement}>} 对话轮次信息数组
+         */
         getRoundNodes: () => {
-            const responses = document.querySelectorAll('model-response');
+            const aiNodes = document.querySelectorAll('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"]');
             const rounds = [];
-            responses.forEach(response => {
+            aiNodes.forEach(aiNode => {
                 // 向前查找对应的 user-query
                 let userQuery = null;
-                let sibling = response.previousElementSibling;
+                let sibling = aiNode.previousElementSibling;
                 while (sibling) {
-                    if (sibling.tagName && sibling.tagName.toLowerCase() === 'user-query') {
+                    const tagName = (sibling.tagName || '').toLowerCase();
+                    const isUser = tagName === 'user-query' || 
+                                   sibling.getAttribute('data-message-author-role') === 'user' ||
+                                   sibling.getAttribute('data-author') === 'user';
+                    if (isUser) {
                         userQuery = sibling;
                         break;
                     }
                     sibling = sibling.previousElementSibling;
                 }
-                rounds.push({ userNode: userQuery, aiNode: response, anchorNode: response });
+                rounds.push({ userNode: userQuery, aiNode: aiNode, anchorNode: aiNode });
             });
             return rounds;
         },
-        /** 提取单轮对话中用户问题的内容节点 */
+        /**
+         * 提取单轮对话中用户问题的内容节点
+         * @param {HTMLElement} userNode - 用户提问节点
+         * @returns {HTMLElement} 用户提问内容节点
+         */
         getUserContentNode: (userNode) => {
             if (!userNode) return null;
             return userNode.querySelector('.user-query-content, [class*="query-content"]') || userNode;
         },
-        /** 提取单轮对话中 AI 回答的内容节点 */
+        /**
+         * 提取单轮对话中 AI 回答的内容节点
+         * @param {HTMLElement} aiNode - AI 回答节点
+         * @returns {HTMLElement} AI 回答内容节点
+         */
         getAIContentNode: (aiNode) => {
             if (!aiNode) return null;
             return aiNode.querySelector('[id*="model-response-message-content"]') || aiNode;
@@ -250,8 +343,28 @@ const PLATFORMS = {
     deepseek: {
         name: 'DeepSeek',
         match: () => window.location.hostname.includes('chat.deepseek.com'),
-        getChatTitle: () => document.querySelector('.afa34042, .e37a04e4, .e0a1edb7, div[tabindex="0"][style="outline: none;"]')?.textContent.trim() || document.title.replace(/ - DeepSeek$/, '').trim(),
-        getCopyButtons: () => Array.from(document.querySelectorAll('.ds-icon-button')).filter(btn => btn.querySelector('svg')?.innerHTML.includes('M6.14923 4.02032')),
+        /**
+         * 获取 DeepSeek 当前会话标题
+         * @returns {string} 会话标题或默认值
+         */
+        getChatTitle: () => document.querySelector('.afa34042, .e37a04e4, .e0a1edb7, div[tabindex="0"][style="outline: none;"]')?.textContent.trim() || document.title.replace(/ - DeepSeek.*$/, '').trim(),
+        getCopyButtons: () => Array.from(document.querySelectorAll('.ds-icon-button')).filter(btn => {
+            const isCopyBtn = btn.querySelector('svg')?.innerHTML.includes('M6.14923 4.02032');
+            if (!isCopyBtn) return false;
+            
+            // 向上溯源：确认该按钮所在的上下文环境是否存在 AI 回复内容 (.ds-markdown)
+            // 只有 AI 回复才有 markdown 容器，用户提问通常没有，以此区分
+            let cur = btn.parentElement;
+            let foundAIContent = false;
+            for (let i = 0; i < 10 && cur && cur !== document.body; i++) {
+                if (cur.querySelector('.ds-markdown')) {
+                    foundAIContent = true;
+                    break;
+                }
+                cur = cur.parentElement;
+            }
+            return foundAIContent;
+        }),
         getActionBar: (btn) => btn.parentElement,
         hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="ai-to-obsidian-btn"]'),
         inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
@@ -727,6 +840,20 @@ function getCurrentPlatform() {
     return null;
 }
 
+/**
+ * 获取包含当前操作栏和内容的 AI 消息最外层公共容器（全平台保底防重）
+ * @param {HTMLElement} contentEl - 内容节点
+ * @param {HTMLElement} actionBar - 操作栏节点
+ * @returns {HTMLElement|null} 公共容器节点
+ */
+function getMessageContainer(contentEl, actionBar) {
+    if (contentEl) {
+        const msgContainer = contentEl.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"], article, .message, [class*="message-wrap"]') || contentEl.parentElement;
+        if (msgContainer) return msgContainer;
+    }
+    return actionBar ? (actionBar.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"], article, .message') || actionBar.parentElement || actionBar) : null;
+}
+
 /** 核心逻辑：初始化注入按钮 */
 function init() {
     const platform = getCurrentPlatform();
@@ -740,17 +867,34 @@ function init() {
             // 注入导出按钮（单条 + 全量）
             platform.getCopyButtons().forEach(copyBtn => {
                 const actionBar = platform.getActionBar(copyBtn);
-                if (actionBar && !platform.hasInjected(actionBar)) {
-                    try {
-                        platform.inject(
-                            copyBtn, actionBar,
-                            (ab) => handleAction(ab, 'save'),
-                            (ab) => handleAction(ab, 'download'),
-                            () => handleExtractAll('save'),
-                            () => handleExtractAll('download')
-                        );
-                    } catch (e) {
-                        console.error('AIchat2doc Injection Error:', e);
+                if (actionBar) {
+                    const contentEl = platform.getContentNode(actionBar);
+                    const msgContainer = getMessageContainer(contentEl, actionBar);
+                    
+                    // 全平台防重保底：如果当前消息容器中已存在本项目的任何导出按钮，则跳过
+                    if (msgContainer && msgContainer.querySelector('[data-test-id*="-to-obsidian-btn"], [data-test-id*="ai-to-obsidian-btn"]')) {
+                        if (contentEl && contentEl.getAttribute('data-aichat2doc-injected') !== 'true') {
+                            contentEl.setAttribute('data-aichat2doc-injected', 'true');
+                        }
+                        return;
+                    }
+
+                    if (!platform.hasInjected(actionBar)) {
+                        try {
+                            platform.inject(
+                                copyBtn, actionBar,
+                                (ab) => handleAction(ab, 'save'),
+                                (ab) => handleAction(ab, 'download'),
+                                () => handleExtractAll('save'),
+                                () => handleExtractAll('download')
+                            );
+                            // 标记内容节点以供后备检测
+                            if (contentEl) {
+                                contentEl.setAttribute('data-aichat2doc-injected', 'true');
+                            }
+                        } catch (e) {
+                            console.error('AIchat2doc Injection Error:', e);
+                        }
                     }
                 }
             });
@@ -900,33 +1044,49 @@ async function generateFileName(settings) {
     return ts || src || chrome.i18n.getMessage('unnamed');
 }
 
-/** 辅助功能：执行保存到 Obsidian */
+/**
+ * 辅助功能：执行保存到 Obsidian
+ * 只要 Markdown 编码后的长度低于 URL 最大阈值（约15000字符，覆盖99%场景），
+ * 不论是否已配置本地授权文件夹，都将直接拼接相对路径并使用 obsidian://new 协议由 background.js 统一安全唤起，
+ * 从而在“第一次点击”时便直接调起 Obsidian，无需用户去点右上角图标进行二次操作。
+ * 若内容超长，则安全降级为暂存并提示。
+ * @param {string} content - Markdown 笔记内容
+ * @param {string} [preFile] - 指定的文件名（若不传则由配置规则自动生成）
+ * @param {string} [preVault] - 指定的 Obsidian 库名（若不传则默认从配置获取）
+ */
 async function performSave(content, preFile, preVault) {
     const settings = await getSettings();
     const vault = preVault || settings.vaultName || 'Obsidian';
     const fileName = preFile || await generateFileName(settings);
     
-    // 优先检查是否已授权 FSSA 文件夹
-    const hasFolder = !!settings.vaultFolderName;
     const encoded = encodeURIComponent(content);
 
-    if (!hasFolder && encoded.length < OBSIDIAN_URL_MAX_ENCODED) {
-        // 无文件夹且内容短：传统方案，直接通过 URI 协议唤起 Obsidian 并创建笔记
-        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(fileName)}&content=${encoded}`;
-        const a = document.createElement('a'); a.href = url; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 200);
+    if (encoded.length < OBSIDIAN_URL_MAX_ENCODED) {
+        // 短内容：直接通过 obsidian://new 协议中继唤起，支持自定义相对目录（从配置获取并拼入 name）
+        const relPath = settings.vaultRelativePath ? settings.vaultRelativePath.replace(/^\/+|\/+$/g, '') : '';
+        const pathWithName = relPath ? `${relPath}/${fileName}` : fileName;
+        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(pathWithName)}&content=${encoded}`;
+        chrome.runtime.sendMessage({ action: 'OPEN_OBSIDIAN', url: url });
     } else {
-        // FSSA 方案或长内容降级：先将内容暂存到 session storage
+        // 长内容降级：先将内容暂存到 session storage，再通过 popup 的直写写入
+        const hasFolder = !!settings.vaultFolderName;
         chrome.runtime.sendMessage({
             action: 'STORE_EXPORT_CONTENT',
             content: content,
             fileName: `${fileName}.md`,
             vaultName: vault
+        }, (response) => {
+            // 如果后台成功直接通过已授权的 FSSA 句柄静默写入并唤起了客户端，则无需弹窗引导
+            if (response && response.status === 'success' && response.direct) {
+                console.log('AIchat2doc: 长对话后台静默直写成功');
+                return;
+            }
+            // 否则（如未授权或授权失效），降级为提示弹窗并等待用户点击悬浮窗
+            const noticeMsg = hasFolder 
+                ? `对话较长，已自动就绪，请点击浏览器右上角插件图标（已尝试自动打开），即可将文件存入：${settings.vaultFolderName}`
+                : (chrome.i18n.getMessage('longContentNotice') || '内容过长，请点击插件图标以继续保存。');
+            alert(noticeMsg);
         });
-        // 页面反馈：告知用户后续操作
-        const noticeMsg = hasFolder 
-            ? `对话已就绪，请点击浏览器右上角插件图标，即可将文件直接存入：${settings.vaultFolderName}`
-            : (chrome.i18n.getMessage('longContentNotice') || '内容过长，请点击插件图标以继续保存。');
-        alert(noticeMsg);
     }
 }
 

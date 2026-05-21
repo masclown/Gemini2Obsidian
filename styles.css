@@ -59,3 +59,14 @@
 .aichat2doc-full-export {
     /* 默认跟随平台按钮风格，无需额外样式 */
 }
+
+/* ========== Gemini 平台布局优化 ========== */
+/* 优化 Gemini 平台下的按钮栏容器布局，防止由于注入按钮和第三方插件（如 Voyager）导致按钮折行 */
+.buttons-container-v2,
+.actions-container-v2,
+[role="toolbar"].message-actions,
+.message-actions {
+    flex-wrap: nowrap !important;
+    max-width: none !important;
+    width: auto !important;
+}

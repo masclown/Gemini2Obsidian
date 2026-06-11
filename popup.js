@@ -600,10 +600,12 @@ async function handleAllChatAction(action) {
   }, 5 * 60 * 1000);
 
   chrome.tabs.sendMessage(tab.id, { action: 'EXTRACT_ALL_CHAT', type: action }, (response) => {
+    // 消息已送达 content.js，释放 popup 侧的操作锁
+    // 真正的防重入由 content.js 的 isExtracting 锁负责
+    clearTimeout(actionSafetyTimer);
+    actionSafetyTimer = null;
+    isActionInProgress = false;
     if (chrome.runtime.lastError) {
-      clearTimeout(actionSafetyTimer);
-      actionSafetyTimer = null;
-      isActionInProgress = false;
       setActionStatus(false);
       showStatus(chrome.i18n.getMessage('noChatFound'), 'error');
       return;

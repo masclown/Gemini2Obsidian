@@ -408,7 +408,9 @@ async function openObsidianNote(vaultName, fileName) {
     // 拼接相对路径
     const relPath = settings.vaultRelativePath ? settings.vaultRelativePath + '/' : '';
     const fullPath = relPath + noteName;
-    url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(fullPath)}`;
+    // 按段编码路径，保留 '/' 作为目录分隔符不被编码为 %2F
+    const encodedPath = fullPath.split('/').map(s => encodeURIComponent(s)).join('/');
+    url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodedPath}`;
   } else {
     url = `obsidian://open?vault=${encodeURIComponent(vaultName)}`;
   }
@@ -488,6 +490,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadSettings();
   initVaultFolderUI();
   checkPendingExport();
+  initTabAuthFlow();
 });
 
 // 保存按钮
@@ -515,28 +518,57 @@ document.getElementById('showRoundButtons').addEventListener('change', () => {
 });
 
 // 全量保存/下载按钮
+let isActionInProgress = false;
+let actionSafetyTimer = null;
 document.getElementById('saveAllChatBtn').addEventListener('click', () => handleAllChatAction('save'));
 document.getElementById('downloadAllChatBtn').addEventListener('click', () => handleAllChatAction('download'));
 
 /**
- * 设置操作按钮的状态
+ * 设置操作按钮及同步进度条的状态
  * @param {boolean} loading - 是否处于加载中
  * @param {string} statusKey - 状态文案的 i18n key
- * @param {string} progress - 进度文案
+ * @param {string} progress - 进度文案（如 "35%"）
  */
 function setActionStatus(loading, statusKey = '', progress = '') {
   const saveBtn = document.getElementById('saveAllChatBtn');
   const dlBtn = document.getElementById('downloadAllChatBtn');
   const statusEl = document.getElementById('statusMsg');
+  const progressContainer = document.getElementById('progressContainer');
+  const progressBar = document.getElementById('progressBar');
+  const progressStatus = document.getElementById('progressStatus');
+  const progressPercent = document.getElementById('progressPercent');
 
   if (loading) {
     saveBtn.disabled = true;
     dlBtn.disabled = true;
-    statusEl.textContent = chrome.i18n.getMessage(statusKey, [progress]);
-    statusEl.className = 'status-msg success';
+    
+    // 显示进度条容器，隐藏普通状态提示框
+    if (progressContainer) {
+      progressContainer.classList.remove('hidden');
+    }
+    statusEl.className = 'status-msg hidden';
+
+    // 更新进度状态文本及百分比
+    if (progressStatus) {
+      progressStatus.textContent = chrome.i18n.getMessage(statusKey, [progress]) || `正在提取对话中... ${progress}`;
+    }
+    if (progressPercent) {
+      progressPercent.textContent = progress;
+    }
+    if (progressBar) {
+      // 提取百分比数字，设置进度条宽度
+      const percentNum = parseInt(progress, 10) || 0;
+      progressBar.style.width = `${percentNum}%`;
+    }
   } else {
     saveBtn.disabled = false;
     dlBtn.disabled = false;
+    
+    // 隐藏进度条容器
+    if (progressContainer) {
+      progressContainer.classList.add('hidden');
+    }
+
     if (statusKey) {
       showStatus(chrome.i18n.getMessage(statusKey), 'success');
     } else {
@@ -550,13 +582,28 @@ function setActionStatus(loading, statusKey = '', progress = '') {
  * @param {string} action - 'save' | 'download'
  */
 async function handleAllChatAction(action) {
+  if (isActionInProgress) return;
+  isActionInProgress = true;
+
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab) return;
+  if (!tab) { isActionInProgress = false; return; }
 
   setActionStatus(true, 'statusLoading', '0%');
 
+  // 安全超时：5 分钟后若仍未收到完成消息，自动重置操作锁防止永久卡死
+  actionSafetyTimer = setTimeout(() => {
+    if (isActionInProgress) {
+      isActionInProgress = false;
+      setActionStatus(false);
+      showStatus(chrome.i18n.getMessage('saveFailed') || '操作超时，请重试', 'error');
+    }
+  }, 5 * 60 * 1000);
+
   chrome.tabs.sendMessage(tab.id, { action: 'EXTRACT_ALL_CHAT', type: action }, (response) => {
     if (chrome.runtime.lastError) {
+      clearTimeout(actionSafetyTimer);
+      actionSafetyTimer = null;
+      isActionInProgress = false;
       setActionStatus(false);
       showStatus(chrome.i18n.getMessage('noChatFound'), 'error');
       return;
@@ -578,7 +625,8 @@ async function checkPendingExport() {
       // 尝试静默自动保存
       const autoSuccess = await handleLongContentSave(fileName, vaultName, true);
       if (autoSuccess) {
-        // 静默保存成功，直接自动关闭 popup
+        // 静默保存成功，通知 content.js 隐藏浮窗，然后自动关闭 popup
+        notifyContentFinished();
         window.close();
         return;
       }
@@ -588,6 +636,11 @@ async function checkPendingExport() {
       const btnText = saveBtn.querySelector('span');
       if (btnText) btnText.textContent = "完成保存到 Obsidian";
       saveBtn.classList.add('pulse-animation');
+
+      // 同时禁用下载按钮，防止用户通过下载按钮触发新的流程导致重复
+      const dlBtn = document.getElementById('downloadAllChatBtn');
+      dlBtn.disabled = true;
+      dlBtn.style.opacity = '0.5';
       
       // 修改按钮点击行为：如果存在 pendingExport，点击它将执行保存
       saveBtn.onclick = async (e) => {
@@ -603,11 +656,217 @@ async function checkPendingExport() {
   }
 }
 
+/**
+ * 初始化新标签页授权引导流程
+ * 当 popup.html 被以 ?mode=tab 方式打开时激活，简化长对话保存的多步授权动作
+ */
+async function initTabAuthFlow() {
+  const urlParams = new URLSearchParams(window.location.search);
+  const isTabAuth = urlParams.get('mode') === 'tab';
+  if (!isTabAuth) return;
+
+  const sourceTabIdStr = urlParams.get('sourceTabId');
+  const sourceTabId = sourceTabIdStr ? parseInt(sourceTabIdStr, 10) : null;
+
+  document.body.classList.add('tab-auth-mode');
+  const tabAuthCard = document.getElementById('tabAuthCard');
+  if (tabAuthCard) {
+    tabAuthCard.classList.remove('hidden');
+  }
+
+  const tabAuthTitle = document.getElementById('tabAuthTitle');
+  const tabAuthDesc = document.getElementById('tabAuthDesc');
+  const authBtn = document.getElementById('tabAuthBtn');
+
+  // 获取当前的文件夹设置并配置文案与提示
+  chrome.storage.local.get(['vaultFolderName'], (res) => {
+    const hasFolder = !!res.vaultFolderName;
+    const clickTip = `<br><span style="font-size: 11px; opacity: 0.8; color: #a78bfa; display: block; margin-top: 8px;">💡 提示：点击窗口任意区域即可快速授权</span>`;
+    if (hasFolder) {
+      if (tabAuthTitle) tabAuthTitle.textContent = "激活文件夹权限";
+      if (tabAuthDesc) tabAuthDesc.innerHTML = `对话过长，保存到 Obsidian 需要激活对文件夹 [${res.vaultFolderName}] 的写入授权。` + clickTip;
+      if (authBtn) authBtn.textContent = `激活并保存到 ${res.vaultFolderName}`;
+    } else {
+      if (tabAuthTitle) tabAuthTitle.textContent = "授权 Obsidian 文件夹";
+      if (tabAuthDesc) tabAuthDesc.innerHTML = "对话内容过长超出链接限制，建议授权您的 Obsidian 库目录，以便一键直写保存。" + clickTip;
+      if (authBtn) authBtn.textContent = "选择并授权文件夹";
+    }
+  });
+
+  // 核心授权与保存流程控制函数
+  async function triggerAuthFlow() {
+    if (!authBtn || authBtn.disabled) return;
+    authBtn.disabled = true;
+    authBtn.textContent = "正在授权...";
+
+    const res = await chrome.storage.local.get(['vaultFolderName']);
+    const hasFolder = !!res.vaultFolderName;
+    const originalBtnText = hasFolder ? `激活并保存到 ${res.vaultFolderName}` : "选择并授权文件夹";
+
+    try {
+      let dirHandle;
+      if (hasFolder) {
+        // 已经有文件夹，但权限不够，尝试读取并请求权限
+        dirHandle = await getHandle('vaultDir');
+        if (dirHandle) {
+          const perm = await dirHandle.requestPermission({ mode: 'readwrite' });
+          if (perm !== 'granted') {
+            showStatus('权限被拒绝，无法保存', 'error');
+            authBtn.disabled = false;
+            authBtn.textContent = originalBtnText;
+            if (sourceTabId) {
+              chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'permission_denied' }).catch(() => {});
+            }
+            return;
+          }
+        } else {
+          // 重新选择
+          dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+          await storeHandle('vaultDir', dirHandle);
+          await chrome.storage.local.set({ vaultFolderName: dirHandle.name });
+        }
+      } else {
+        // 首次选择
+        dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        await storeHandle('vaultDir', dirHandle);
+        await chrome.storage.local.set({ vaultFolderName: dirHandle.name });
+      }
+      
+      // 执行长对话保存
+      const sessionData = await chrome.storage.session.get('pendingExport');
+      if (sessionData.pendingExport) {
+        const { content, fileName, vaultName } = sessionData.pendingExport;
+        const written = await writeToVault(content, fileName, false);
+        if (written) {
+          // 写入成功：打开 Obsidian 中的笔记
+          await openObsidianNote(vaultName, fileName);
+          // 清除暂存
+          await chrome.storage.session.remove('pendingExport');
+          
+          // 通知 background 移除此窗口映射，防止触发 onRemoved 报错
+          chrome.windows.getCurrent((currentWin) => {
+            if (currentWin) {
+              chrome.runtime.sendMessage({ action: 'REMOVE_AUTH_WINDOW_MAP', windowId: currentWin.id });
+            }
+          });
+          
+          // 发送成功通知给 content.js
+          if (sourceTabId) {
+            chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_FINISHED' }).catch(() => {});
+          }
+          
+          // 视觉成功反馈，并延时自动关闭
+          authBtn.textContent = "保存成功！正在返回...";
+          authBtn.style.background = "#10b981"; // 绿色背景
+          authBtn.style.boxShadow = "0 4px 15px rgba(16, 185, 129, 0.4)";
+          setTimeout(() => {
+            window.close();
+          }, 1200);
+        } else {
+          showStatus('写入文件夹失败，请重试', 'error');
+          authBtn.disabled = false;
+          authBtn.textContent = originalBtnText;
+          if (sourceTabId) {
+            chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'write_failed' }).catch(() => {});
+          }
+        }
+      } else {
+        showStatus('未找到待导出的对话内容', 'error');
+        authBtn.disabled = false;
+        authBtn.textContent = originalBtnText;
+        if (sourceTabId) {
+          chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'no_content' }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      // 【Bug #4 修复】AbortError 时不关闭窗口，仅显示提示并恢复按钮状态
+      authBtn.disabled = false;
+      authBtn.textContent = originalBtnText;
+      if (sourceTabId && err.name !== 'AbortError') {
+        chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: err.message }).catch(() => {});
+      }
+      if (err.name !== 'AbortError') {
+        console.error('标签页授权保存失败:', err);
+        showStatus('授权或保存失败: ' + err.message, 'error');
+      } else {
+        // 用户取消了文件夹选择，不关闭窗口，仅显示提示
+        showStatus('授权已取消，请重新点击按钮选择文件夹', 'error');
+      }
+    }
+  }
+
+  // 1. 绑定大按钮的点击事件，并阻止冒泡
+  if (authBtn) {
+    authBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      triggerAuthFlow();
+    });
+  }
+
+  // 2. 降级下载按钮事件
+  const fallbackLink = document.getElementById('tabAuthDownloadFallback');
+  if (fallbackLink) {
+    fallbackLink.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const sessionData = await chrome.storage.session.get('pendingExport');
+        if (sessionData.pendingExport) {
+          const { content, fileName } = sessionData.pendingExport;
+          chrome.runtime.sendMessage({
+            action: 'DOWNLOAD_FILE',
+            content: content,
+            fileName: fileName
+          });
+          // 清除暂存
+          await chrome.storage.session.remove('pendingExport');
+          
+          // 通知 background 移除此窗口映射，防止触发 onRemoved 报错
+          chrome.windows.getCurrent((currentWin) => {
+            if (currentWin) {
+              chrome.runtime.sendMessage({ action: 'REMOVE_AUTH_WINDOW_MAP', windowId: currentWin.id });
+            }
+          });
+          
+          // 告知网页端成功，网页端进度条展示"已开始下载"并淡出
+          if (sourceTabId) {
+            chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_FINISHED' }).catch(() => {});
+          }
+          
+          fallbackLink.textContent = "已开始下载...";
+          fallbackLink.style.color = "#10b981";
+          
+          setTimeout(() => {
+            window.close();
+          }, 1200);
+        } else {
+          showStatus('未找到待导出的对话内容', 'error');
+        }
+      } catch (err) {
+        console.error('降级下载失败:', err);
+      }
+    });
+  }
+}
+
+/**
+ * 向当前活动标签页的 content.js 发送 EXTRACT_FINISHED 消息，以触发浮窗隐藏
+ */
+async function notifyContentFinished() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) chrome.tabs.sendMessage(tab.id, { action: 'EXTRACT_FINISHED' }).catch(() => {});
+  } catch { /* 忽略错误 */ }
+}
+
 /** 监听来自 content.js / background.js 的处理进度或结果 */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'EXTRACT_PROGRESS') {
     setActionStatus(true, 'statusLoading', message.progress);
   } else if (message.action === 'EXTRACT_FINISHED') {
+    clearTimeout(actionSafetyTimer);
+    actionSafetyTimer = null;
+    isActionInProgress = false;
     setActionStatus(false, 'saveSuccess');
   } else if (message.action === 'EXTRACT_FINISHED_LONG') {
     // 长内容已暂存，由 popup 处理 FSSA 写入或降级
@@ -615,13 +874,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       const autoSuccess = await handleLongContentSave(message.fileName, message.vaultName, true);
       if (autoSuccess) {
+        // 通知 content.js 保存已完成，可以隐藏浮窗
+        clearTimeout(actionSafetyTimer);
+        actionSafetyTimer = null;
+        isActionInProgress = false;
+        notifyContentFinished();
         window.close();
       } else {
         // 自动保存失败，退回并引导用户手动点击
+        clearTimeout(actionSafetyTimer);
+        actionSafetyTimer = null;
+        isActionInProgress = false;
         const saveBtn = document.getElementById('saveAllChatBtn');
         const btnText = saveBtn.querySelector('span');
         if (btnText) btnText.textContent = "完成保存到 Obsidian";
         saveBtn.classList.add('pulse-animation');
+
+        // 同时禁用下载按钮，防止用户通过下载按钮触发新的流程导致重复
+        const dlBtn = document.getElementById('downloadAllChatBtn');
+        dlBtn.disabled = true;
+        dlBtn.style.opacity = '0.5';
+
         saveBtn.onclick = async (e) => {
             e.preventDefault();
             await handleLongContentSave(message.fileName, message.vaultName, false);
@@ -630,6 +903,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
   } else if (message.action === 'EXTRACT_ERROR') {
+    clearTimeout(actionSafetyTimer);
+    actionSafetyTimer = null;
+    isActionInProgress = false;
     setActionStatus(false);
     showStatus(chrome.i18n.getMessage(message.errorKey || 'noChatFound'), 'error');
   }

@@ -16,10 +16,122 @@
  */
 const OBSIDIAN_URL_MAX_ENCODED = 15000;
 
+/** 全量对话提取是否已被用户取消 */
+let isExtractingCancelled = false;
+/** 全量对话提取页面进度浮窗 DOM 引用 */
+let progressOverlayEl = null;
+/** 全量对话提取是否正在进行中（防重入锁） */
+let isExtracting = false;
+
+/**
+ * 创建并显示全量对话提取的网页端进度提示浮窗
+ * @param {string} type - 导出操作类型（'save' 或 'download'）
+ */
+function showExtractionProgress(type) {
+    if (progressOverlayEl) {
+        progressOverlayEl.remove();
+    }
+    isExtractingCancelled = false;
+
+    progressOverlayEl = document.createElement('div');
+    progressOverlayEl.className = 'aichat2doc-progress-overlay';
+
+    const card = document.createElement('div');
+    card.className = 'aichat2doc-progress-card';
+
+    const header = document.createElement('div');
+    header.className = 'aichat2doc-progress-header';
+
+    const percent = document.createElement('div');
+    percent.className = 'aichat2doc-progress-percent';
+    percent.id = 'aichat2doc-percent-num';
+    percent.textContent = '0%';
+
+    const text = document.createElement('div');
+    text.className = 'aichat2doc-progress-text';
+    text.id = 'aichat2doc-progress-status-text';
+    const initMsg = chrome.i18n.getMessage('statusLoading', ['0%']) || '正在加载历史对话 0%...';
+    text.textContent = initMsg;
+
+    header.appendChild(percent);
+    header.appendChild(text);
+
+    const track = document.createElement('div');
+    track.className = 'aichat2doc-progress-bar-track';
+
+    const bar = document.createElement('div');
+    bar.className = 'aichat2doc-progress-bar';
+    bar.id = 'aichat2doc-progress-bar-fill';
+    bar.style.width = '0%';
+
+    track.appendChild(bar);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'aichat2doc-progress-cancel-btn';
+    cancelBtn.textContent = '取消';
+    cancelBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        isExtractingCancelled = true;
+        isExtracting = false;
+        hideExtractionProgress();
+    };
+
+    card.appendChild(header);
+    card.appendChild(track);
+    card.appendChild(cancelBtn);
+    progressOverlayEl.appendChild(card);
+
+    document.body.appendChild(progressOverlayEl);
+}
+
+/**
+ * 更新网页端进度浮窗中的进度条宽度与状态文字
+ * @param {number} progress - 进度百分比数值 (0 - 100 整数)
+ * @param {string} [statusText] - 自定义的状态文本。若不传则依据 progress 自动计算
+ */
+function updateExtractionProgress(progress, statusText) {
+    if (!progressOverlayEl) return;
+
+    const percentEl = document.getElementById('aichat2doc-percent-num');
+    const barEl = document.getElementById('aichat2doc-progress-bar-fill');
+    const textEl = document.getElementById('aichat2doc-progress-status-text');
+
+    const roundedProgress = Math.min(100, Math.max(0, Math.round(progress)));
+
+    if (percentEl) {
+        percentEl.textContent = `${roundedProgress}%`;
+    }
+    if (barEl) {
+        barEl.style.width = `${roundedProgress}%`;
+    }
+    if (textEl) {
+        if (statusText) {
+            textEl.textContent = statusText;
+        } else {
+            textEl.textContent = chrome.i18n.getMessage('statusLoading', [`${roundedProgress}%`]) || `正在加载历史对话 ${roundedProgress}%...`;
+        }
+    }
+}
+
+/**
+ * 淡出并销毁网页端进度提取浮窗 DOM
+ */
+function hideExtractionProgress() {
+    if (!progressOverlayEl) return;
+    progressOverlayEl.classList.add('fade-out');
+    const overlay = progressOverlayEl;
+    progressOverlayEl = null;
+    setTimeout(() => {
+        overlay.remove();
+    }, 300);
+}
+
 /** 默认设置值 */
 const DEFAULT_SETTINGS = {
     vaultName: 'Obsidian',
     vaultFolderName: '',      // FSSA 授权的文件夹名称（由 popup 设置）
+    vaultRelativePath: '',    // Vault 内的相对路径（例如 AI/Gemini）
     fileNameMode: 'combined',
     timestampFormat: '12',
     separator: '-',
@@ -104,10 +216,64 @@ const PLATFORMS = {
         name: 'Gemini',
         match: () => window.location.hostname.includes('gemini.google.com'),
         /**
-         * 获取 Gemini 当前会话标题
+         * 获取 Gemini 当前会话标题（多重兼容策略）
+         * 策略优先级：DOM 选择器 → 侧边栏活跃项 → document.title 解析 → 首条用户提问
          * @returns {string} 会话标题或默认值
          */
-        getChatTitle: () => document.querySelector('[data-test-id="conversation-title"], a[aria-current="page"] [class*="title"], h2[class*="title"]')?.textContent.trim() || document.title.replace(/ - (Google Gemini|Gemini).*$/, '').trim(),
+        getChatTitle: () => {
+            // 策略1：尝试多种 DOM 选择器（覆盖不同版本的 Gemini UI）
+            const selectors = [
+                '[data-test-id="conversation-title"]',
+                'a[aria-current="page"] [class*="title"]',
+                'a[aria-current="page"] [class*="name"]',
+                '[aria-current="page"] .gds-label-m',
+                '[aria-current="page"] .gds-title-s',
+                'h2[class*="title"]',
+                'h1[class*="title"]:not(.cdk-visually-hidden):not(.gds-display-s)',
+                '[class*="conversation-title"]',
+                '[class*="chat-title"]',
+                'conversation-item [class*="title"]',
+                'conversation-item .gds-label-m',
+                '[data-active] [class*="title"]',
+                '[aria-selected="true"] [class*="title"]'
+            ];
+            for (const sel of selectors) {
+                const el = document.querySelector(sel);
+                if (el) {
+                    const text = el.textContent.trim();
+                    // 过滤掉无意义的标题（如导航区段标题"对话"）
+                    if (text && text !== '对话' && text !== 'Conversations' && text !== 'Chat' && text !== 'Chats') {
+                        return text;
+                    }
+                }
+            }
+
+            // 策略2：在侧边栏中查找当前活跃的对话链接，取其文本
+            const activeLink = document.querySelector('side-navigation-v2 a[aria-current="page"], [class*="sidenav"] a[aria-current="page"], nav a[aria-current="page"]');
+            if (activeLink) {
+                const text = activeLink.textContent.trim();
+                if (text && text !== '对话' && text !== '发起新对话' && text !== 'New chat') {
+                    return text;
+                }
+            }
+
+            // 策略3：从 document.title 解析（去除 Gemini 平台后缀）
+            const pageTitle = document.title.replace(/\s*[-–—|]\s*(Google\s*)?Gemini.*$/i, '').trim();
+            if (pageTitle && pageTitle !== 'Gemini' && pageTitle !== 'Google Gemini' && pageTitle !== 'New chat' && pageTitle !== '新对话') {
+                return pageTitle;
+            }
+
+            // 策略4：终极回退——提取首条用户提问的前30个字符作为标题
+            const firstQuery = document.querySelector('user-query, [data-message-author-role="user"]');
+            if (firstQuery) {
+                const queryText = firstQuery.textContent.trim().replace(/\s+/g, ' ');
+                if (queryText) {
+                    return queryText.length > 30 ? queryText.substring(0, 30) + '...' : queryText;
+                }
+            }
+
+            return '';
+        },
         /**
          * 获取页面中的复制按钮，使用多重兼容策略（属性、Aria标签及图标文本内容匹配）
          * @returns {Array<HTMLElement>} 复制按钮节点数组
@@ -117,10 +283,12 @@ const PLATFORMS = {
             const aiContainers = Array.from(document.querySelectorAll('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"]'));
             if (aiContainers.length === 0) return [];
             
-            // 1. 尝试使用传统的 data-test-id 和 data-testid
+            // 1. 尝试使用 data-test-id、data-testid 及自定义标签名
             let btns = [];
             aiContainers.forEach(container => {
-                const found = container.querySelectorAll('button[data-test-id="copy-button"], button[data-testid="copy-button"]');
+                const found = container.querySelectorAll(
+                    'button[data-test-id="copy-button"], button[data-testid="copy-button"], copy-button > button, copy-button button'
+                );
                 btns.push(...Array.from(found));
             });
             if (btns.length > 0) return btns;
@@ -157,7 +325,7 @@ const PLATFORMS = {
                         candidates.push(btn);
                         return;
                     }
-                    const iconEl = btn.querySelector('mat-icon, .mat-icon, google-symbols, .google-symbols, svg');
+                    const iconEl = btn.querySelector('mat-icon, .mat-icon, google-symbols, .google-symbols, lumi-symbols, .lumi-symbols, svg');
                     if (iconEl) {
                         const iconText = (iconEl.textContent || '').trim();
                         if (iconText.includes('content_copy') || iconText.toLowerCase() === 'copy') {
@@ -174,7 +342,7 @@ const PLATFORMS = {
          * @param {HTMLElement} btn - 复制按钮元素
          * @returns {HTMLElement} 操作栏容器节点
          */
-        getActionBar: (btn) => btn.closest('.buttons-container-v2, .actions-container-v2, .more-menu-button-container, [role="toolbar"], .message-actions') || btn.parentElement,
+        getActionBar: (btn) => btn.closest('.buttons-container-v2, .actions-container-v2, .more-menu-button-container, [role="toolbar"], .message-actions, message-actions') || btn.parentElement,
         /**
          * 检查操作栏中是否已经注入了保存/导出按钮（以 model-response 容器为单位进行防重校验）
          * @param {HTMLElement} actionBar - 操作栏元素
@@ -199,14 +367,14 @@ const PLATFORMS = {
                 // 强制最外层按钮为正圆，并根据用户实测设置为 32px
                 interactive.style.cssText = 'display: inline-flex !important; align-items: center !important; justify-content: center !important; visibility: visible !important; opacity: 1 !important; z-index: 10 !important; cursor: pointer !important; width: 32px !important; height: 32px !important; min-width: 32px !important; max-width: 32px !important; min-height: 32px !important; max-height: 32px !important; border-radius: 50% !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; flex: 0 0 32px !important; border: none !important; background: transparent !important; overflow: visible !important; position: relative !important;';
                 
-                const icon = btn.querySelector('mat-icon, svg, .mat-icon');
+                const icon = btn.querySelector('mat-icon, .mat-icon, google-symbols, .google-symbols, lumi-symbols, .lumi-symbols, svg');
                 if (icon) {
                     const svgNode = document.createElementNS("http://www.w3.org/2000/svg", "svg");
                     svgNode.setAttribute("viewBox", "0 0 16 16");
                     svgNode.setAttribute("width", "18");
                     svgNode.setAttribute("height", "18");
                     svgNode.setAttribute("fill", "currentColor");
-                    svgNode.setAttribute("class", (icon.className || '').replace(/mat-ligature-font|google-symbols/g, '').trim());
+                    svgNode.setAttribute("class", (icon.className || '').replace(/mat-ligature-font|google-symbols|lumi-symbols/g, '').trim());
                     // 仅设置 SVG 居中，不再干扰父容器
                     svgNode.style.cssText = 'display: block !important; margin: auto !important; flex-shrink: 0 !important; pointer-events: none !important;';
                     svgNode.innerHTML = `<path d="${svgPath}"></path>`;
@@ -236,6 +404,18 @@ const PLATFORMS = {
             outmostBtn.insertAdjacentElement('afterend', dlAllBtn);
             outmostBtn.insertAdjacentElement('afterend', obBtn);
             outmostBtn.insertAdjacentElement('afterend', dlBtn);
+
+            // 确保操作栏容器链的可见性（防御性编程，覆盖 Gemini 默认隐藏行为）
+            let parent = outmostBtn.parentElement;
+            while (parent && !parent.matches('model-response, response-container')) {
+                if (parent.matches('.buttons-container-v2, .actions-container-v2, message-actions, .message-actions, [role="toolbar"]')) {
+                    parent.style.setProperty('opacity', '1', 'important');
+                    parent.style.setProperty('visibility', 'visible', 'important');
+                    parent.style.setProperty('display', 'flex', 'important');
+                    parent.style.setProperty('pointer-events', 'auto', 'important');
+                }
+                parent = parent.parentElement;
+            }
         },
         getContentNode: (actionBar) => {
             let currentEl = actionBar;
@@ -348,8 +528,8 @@ const PLATFORMS = {
          * @returns {string} 会话标题或默认值
          */
         getChatTitle: () => document.querySelector('.afa34042, .e37a04e4, .e0a1edb7, div[tabindex="0"][style="outline: none;"]')?.textContent.trim() || document.title.replace(/ - DeepSeek.*$/, '').trim(),
-        getCopyButtons: () => Array.from(document.querySelectorAll('.ds-icon-button')).filter(btn => {
-            const isCopyBtn = btn.querySelector('svg')?.innerHTML.includes('M6.14923 4.02032');
+        getCopyButtons: () => Array.from(document.querySelectorAll('.ds-button')).filter(btn => {
+            const isCopyBtn = btn.querySelector('svg')?.innerHTML.includes('M6.1492');
             if (!isCopyBtn) return false;
             
             // 向上溯源：确认该按钮所在的上下文环境是否存在 AI 回复内容 (.ds-markdown)
@@ -392,7 +572,7 @@ const PLATFORMS = {
             return null;
         },
         cleanDOM: (clone) => {
-            clone.querySelectorAll('button, svg').forEach(n => n.remove());
+            clone.querySelectorAll('button, [role="button"], svg').forEach(n => n.remove());
             clone.querySelectorAll('pre').forEach(pre => {
                 let current = pre, header = null;
                 for (let i = 0; i < 3 && current && current !== clone; i++) { if (current.previousElementSibling) { header = current.previousElementSibling; break; } current = current.parentElement; }
@@ -409,13 +589,13 @@ const PLATFORMS = {
         },
         /** 获取所有对话轮次节点 */
         getRoundNodes: () => {
-            const allMessages = document.querySelectorAll('.fbb3730b, .ds-markdown');
+            const allMessages = document.querySelectorAll('.ds-message');
             const rounds = [];
             let currentUser = null;
             allMessages.forEach(node => {
-                if (node.classList.contains('fbb3730b')) {
+                if (!node.querySelector('.ds-markdown')) {
                     currentUser = node;
-                } else if (node.classList.contains('ds-markdown') && currentUser) {
+                } else if (node.querySelector('.ds-markdown') && currentUser) {
                     rounds.push({ userNode: currentUser, aiNode: node, anchorNode: node });
                     currentUser = null;
                 }
@@ -936,7 +1116,8 @@ async function handleAction(actionBar, type) {
     md = md.replace(/^\s+(\`\`\`)/gm, '$1'); // 强制移除行首 ``` 前的空格
     
     // 2. 确保代码块结束符前面没有缩进，且后面有空行
-    md = md.replace(/\n\s+(\`\`\`)\n/g, '\n$1\n\n');
+    const codeBlockEndFix = new RegExp('\\n\\s+(```)\\n', 'g');
+    md = md.replace(codeBlockEndFix, '\n$1\n\n');
     
     if (type === 'save') await performSave(md);
     else await performDownload(md);
@@ -944,80 +1125,125 @@ async function handleAction(actionBar, type) {
 
 /** 核心处理：全量提取动作 */
 async function handleExtractAll(actionType) {
+    if (isExtracting) return;
+    isExtracting = true;
+    isExtractingCancelled = false;
     const platform = getCurrentPlatform();
-    if (!platform) return;
+    if (!platform) { isExtracting = false; return; }
 
-    // 1. 自动滚动加载历史（各平台滚动容器选择器）
-    const scrollContainer = document.querySelector('main [role="log"]') || document.querySelector('[class*="chat-scroll-container"]') || document.querySelector('.ds-scroll-area-content') || document.querySelector('[class*="scroll-container"]') || document.querySelector('[class*="chat-list"]') || window;
-    let lastH = 0, noChange = 0;
-    for (let i = 0; i < 30; i++) {
-        chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: `${Math.round((i/30)*100)}%` });
-        if (scrollContainer === window) window.scrollTo(0, 0); else scrollContainer.scrollTop = 0;
-        await new Promise(r => setTimeout(r, 1500));
-        const curH = scrollContainer === window ? document.documentElement.scrollHeight : scrollContainer.scrollHeight;
-        if (curH === lastH) { if (++noChange >= 3) break; } else { noChange = 0; lastH = curH; }
-    }
-    chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: '100%' });
+    let overlayTakenOver = false;
+    try {
+        showExtractionProgress(actionType);
 
-    // 2. 提取对话节点
-    const selectors = { 'Gemini': 'user-query, model-response, [data-message-author-role="user"], [data-message-author-role="model"], [data-message-author-role="assistant"], article[data-author]', 'DeepSeek': '.fbb3730b, .ds-markdown', 'Kimi': '.segment-content', 'Doubao': '[data-testid="union_message"]', 'Qianwen': '[class*="bubble"], .tongyi-markdown', 'Minimax': '[data-msg-id]' };
-    const selector = selectors[platform.name] || '.ds-markdown, .markdown, [id*="model-response-message-content"]';
-    let nodes = Array.from(document.querySelectorAll(selector));
-    if (nodes.length === 0) nodes = Array.from(document.querySelectorAll('.ds-markdown, .markdown, [id*="model-response-message-content"]'));
-    
-    if (nodes.length === 0) { chrome.runtime.sendMessage({ action: 'EXTRACT_ERROR', errorKey: 'noChatFound' }); return; }
+        // 1. 自动滚动加载历史（各平台滚动容器选择器）
+        const scrollContainer = document.querySelector('main [role="log"]') || document.querySelector('[class*="chat-scroll-container"]') || document.querySelector('.ds-scroll-area-content') || document.querySelector('[class*="scroll-container"]') || document.querySelector('[class*="chat-list"]') || window;
+        let lastH = 0, noChange = 0;
+        for (let i = 0; i < 30; i++) {
+            if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
+            const progressVal = Math.round((i/30)*100);
+            chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: `${progressVal}%` });
+            updateExtractionProgress(progressVal);
 
-    // 3. 转换并合并
-    let fullMd = '', round = 0;
-    nodes.forEach(node => {
-        const contentNode = node.querySelector('.ds-markdown, .markdown, .markdown-container, .flow-markdown-body, .tongyi-markdown, .matrix-markdown, [id*="model-response-message-content"], message-content, response-element, .user-query-content, .user-content, [data-testid="message_text_content"], .message-content') || node;
-        const isUser = node.tagName.toLowerCase() === 'user-query' || node.getAttribute('data-message-author-role') === 'user' || node.getAttribute('data-author') === 'user' || node.classList.contains('fbb3730b') || node.querySelector('.user-content') !== null || node.querySelector('[data-testid="send_message"]') !== null || node.querySelector('.message.sent') !== null || (node.matches('[class*="bubble"]') && !node.classList.contains('tongyi-markdown')) || node.closest('[class*="user"], [class*="human"], [data-testid*="user"]') !== null || node.querySelector('[class*="user"], [data-testid*="user"]') !== null;
+            if (scrollContainer === window) window.scrollTo(0, 0); else scrollContainer.scrollTop = 0;
+            await new Promise(r => setTimeout(r, 1500));
+            
+            if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
+            const curH = scrollContainer === window ? document.documentElement.scrollHeight : scrollContainer.scrollHeight;
+            if (curH === lastH) { if (++noChange >= 3) break; } else { noChange = 0; lastH = curH; }
+        }
         
-        const clone = contentNode.cloneNode(true);
-        if (isUser && platform.name === 'Gemini') { clone.querySelectorAll('.aria-label-only, .v-aria-label, [aria-label*="你说"], [aria-label*="You said"]').forEach(el => el.remove()); }
-        platform.cleanDOM(clone);
-        
-        let md = turndownService.turndown(clone.innerHTML);
-        if (!md?.trim()) return;
+        if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
+        chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: '100%' });
+        updateExtractionProgress(100, chrome.i18n.getMessage('statusProcessing') || '正在解析对话内容...');
 
-        // 提取时间戳（仅针对 Gemini 平台）
-        let timeStr = '';
-        if (isUser && platform.name === 'Gemini') {
-            const timeMatch = md.match(/(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})/);
-            if (timeMatch) {
-                timeStr = `${timeMatch[1]}\n\n`;
-                // 移除时间戳，并清理前后的空行
-                md = md.replace(/\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}/, '');
-            }
-            // 彻底清理“你说”和多余空行
-            md = md.replace(/\n*(你说|You said)\n*/g, '\n').trim();
+        // 2. 提取对话节点
+        const selectors = { 'Gemini': 'user-query, model-response, [data-message-author-role="user"], [data-message-author-role="model"], [data-message-author-role="assistant"], article[data-author]', 'DeepSeek': '.ds-message', 'Kimi': '.segment-content', 'Doubao': '[data-testid="union_message"]', 'Qianwen': '[class*="bubble"], .tongyi-markdown', 'Minimax': '[data-msg-id]' };
+        const selector = selectors[platform.name] || '.ds-markdown, .markdown, [id*="model-response-message-content"]';
+        let nodes = Array.from(document.querySelectorAll(selector));
+        if (nodes.length === 0) nodes = Array.from(document.querySelectorAll('.ds-markdown, .markdown, [id*="model-response-message-content"]'));
+        
+        if (nodes.length === 0) { 
+            chrome.runtime.sendMessage({ action: 'EXTRACT_ERROR', errorKey: 'noChatFound' }); 
+            hideExtractionProgress();
+            return; 
         }
 
-        // 1. 确保代码块起始符前有空行，并移除起始符前的所有缩进空格
-        md = md.replace(/([^\n])(\s*\`\`\`)/g, '$1\n\n$2');
-        md = md.replace(/^\s+(\`\`\`)/gm, '$1'); 
+        if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
 
-        let h1 = ''; if (isUser) { round++; h1 = `# 第 ${round} 轮对话\n\n`; }
-        const h2 = isUser ? `## 我\n\n` : `## ${platform.name}\n\n`;
-        fullMd += `${h1}${timeStr}${h2}${md}\n\n---\n\n`;
-    });
+        // 3. 转换并合并
+        let fullMd = '', round = 0;
+        nodes.forEach(node => {
+            const contentNode = node.querySelector('.ds-markdown, .markdown, .markdown-container, .flow-markdown-body, .tongyi-markdown, .matrix-markdown, [id*="model-response-message-content"], message-content, response-element, .user-query-content, .user-content, [data-testid="message_text_content"], .message-content') || node;
+            const isUser = node.tagName.toLowerCase() === 'user-query' || node.getAttribute('data-message-author-role') === 'user' || node.getAttribute('data-author') === 'user' || (platform.name === 'DeepSeek' && node.classList.contains('ds-message') && !node.querySelector('.ds-markdown')) || node.querySelector('.user-content') !== null || node.querySelector('[data-testid="send_message"]') !== null || node.querySelector('.message.sent') !== null || (node.matches('[class*="bubble"]') && !node.classList.contains('tongyi-markdown')) || node.closest('[class*="user"], [class*="human"], [data-testid*="user"]') !== null || node.querySelector('[class*="user"], [data-testid*="user"]') !== null;
+            
+            const clone = contentNode.cloneNode(true);
+            if (isUser && platform.name === 'Gemini') { clone.querySelectorAll('.aria-label-only, .v-aria-label, [aria-label*="你说"], [aria-label*="You said"]').forEach(el => el.remove()); }
+            platform.cleanDOM(clone);
+            
+            let md = turndownService.turndown(clone.innerHTML);
+            if (!md?.trim()) return;
 
-    // 4. 执行结果
-    try {
+            // 提取时间戳（仅针对 Gemini 平台）
+            let timeStr = '';
+            if (isUser && platform.name === 'Gemini') {
+                const timeMatch = md.match(/(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})/);
+                if (timeMatch) {
+                    timeStr = `${timeMatch[1]}\n\n`;
+                    // 移除时间戳，并清理前后的空行
+                    md = md.replace(/\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}/, '');
+                }
+                // 彻底清理"你说"和多余空行
+                md = md.replace(/\n*(你说|You said)\n*/g, '\n').trim();
+            }
+
+            // 1. 确保代码块起始符前有空行，并移除起始符前的所有缩进空格
+            md = md.replace(/([^\n])(\s*\`\`\`)/g, '$1\n\n$2');
+            md = md.replace(/^\s+(\`\`\`)/gm, '$1'); 
+
+            let h1 = ''; if (isUser) { round++; h1 = `# 第 ${round} 轮对话\n\n`; }
+            const h2 = isUser ? `## 我\n\n` : `## ${platform.name}\n\n`;
+            fullMd += `${h1}${timeStr}${h2}${md}\n\n---\n\n`;
+        });
+
+        // 4. 执行结果
+        if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
         const settings = await getSettings();
         const preFile = await generateFileName(settings);
         
+        updateExtractionProgress(100, '提取完成，正在执行保存...');
+
         if (actionType === 'download') {
             await performDownload(fullMd, preFile);
             chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
+            updateExtractionProgress(100, '下载成功！');
+            setTimeout(hideExtractionProgress, 1000);
         } else {
-            await performSave(fullMd, preFile);
-            // 注意：FSSA 路径下 EXTRACT_FINISHED 将由 popup 完成写入后发出
-            if (!settings.vaultFolderName && encodeURIComponent(fullMd).length < OBSIDIAN_URL_MAX_ENCODED) {
+            const result = await performSave(fullMd, preFile);
+            overlayTakenOver = result.overlayTakenOver;
+            if (overlayTakenOver) {
+                // 浮窗已被 showLongContentOptionsOverlay 接管为选项面板，不做任何隐藏操作
+                // isExtracting 将在 overlay 的退出路径中重置
+                return;
+            } else if (!settings.vaultFolderName && encodeURIComponent(fullMd).length < OBSIDIAN_URL_MAX_ENCODED) {
                 chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
+                updateExtractionProgress(100, '保存成功！已唤起 Obsidian。');
+                setTimeout(hideExtractionProgress, 1000);
+            } else {
+                // 后台直写成功
+                chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
+                updateExtractionProgress(100, '保存成功！已唤起 Obsidian。');
+                setTimeout(hideExtractionProgress, 1500);
             }
         }
-    } catch (err) { chrome.runtime.sendMessage({ action: 'EXTRACT_ERROR', errorKey: 'saveFailed' }); }
+    } catch (err) {
+        chrome.runtime.sendMessage({ action: 'EXTRACT_ERROR', errorKey: 'saveFailed' });
+        hideExtractionProgress();
+    } finally {
+        // overlay 接管时不重置锁，由 overlay 的退出路径（取消/下载/EXTRACT_FINISHED）负责重置
+        if (!overlayTakenOver) {
+            isExtracting = false;
+        }
+    }
 }
 
 /** 辅助功能：生成文件名 */
@@ -1048,7 +1274,7 @@ async function generateFileName(settings) {
  * 辅助功能：执行保存到 Obsidian
  * 只要 Markdown 编码后的长度低于 URL 最大阈值（约15000字符，覆盖99%场景），
  * 不论是否已配置本地授权文件夹，都将直接拼接相对路径并使用 obsidian://new 协议由 background.js 统一安全唤起，
- * 从而在“第一次点击”时便直接调起 Obsidian，无需用户去点右上角图标进行二次操作。
+ * 从而在"第一次点击"时便直接调起 Obsidian，无需用户去点右上角图标进行二次操作。
  * 若内容超长，则安全降级为暂存并提示。
  * @param {string} content - Markdown 笔记内容
  * @param {string} [preFile] - 指定的文件名（若不传则由配置规则自动生成）
@@ -1065,29 +1291,133 @@ async function performSave(content, preFile, preVault) {
         // 短内容：直接通过 obsidian://new 协议中继唤起，支持自定义相对目录（从配置获取并拼入 name）
         const relPath = settings.vaultRelativePath ? settings.vaultRelativePath.replace(/^\/+|\/+$/g, '') : '';
         const pathWithName = relPath ? `${relPath}/${fileName}` : fileName;
-        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(pathWithName)}&content=${encoded}`;
+        // 按段编码路径，保留 '/' 作为目录分隔符不被编码为 %2F
+        const encodedName = pathWithName.split('/').map(s => encodeURIComponent(s)).join('/');
+        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodedName}&content=${encoded}`;
         chrome.runtime.sendMessage({ action: 'OPEN_OBSIDIAN', url: url });
+        return { overlayTakenOver: false };
     } else {
-        // 长内容降级：先将内容暂存到 session storage，再通过 popup 的直写写入
-        const hasFolder = !!settings.vaultFolderName;
-        chrome.runtime.sendMessage({
-            action: 'STORE_EXPORT_CONTENT',
-            content: content,
-            fileName: `${fileName}.md`,
-            vaultName: vault
-        }, (response) => {
-            // 如果后台成功直接通过已授权的 FSSA 句柄静默写入并唤起了客户端，则无需弹窗引导
-            if (response && response.status === 'success' && response.direct) {
-                console.log('AIchat2doc: 长对话后台静默直写成功');
-                return;
-            }
-            // 否则（如未授权或授权失效），降级为提示弹窗并等待用户点击悬浮窗
-            const noticeMsg = hasFolder 
-                ? `对话较长，已自动就绪，请点击浏览器右上角插件图标（已尝试自动打开），即可将文件存入：${settings.vaultFolderName}`
-                : (chrome.i18n.getMessage('longContentNotice') || '内容过长，请点击插件图标以继续保存。');
-            alert(noticeMsg);
+        // 长内容降级：先将内容暂存到 session storage，再通过 popup 引导用户
+        return new Promise((resolve) => {
+            chrome.runtime.sendMessage({
+                action: 'STORE_EXPORT_CONTENT',
+                content: content,
+                fileName: `${fileName}.md`,
+                vaultName: vault
+            }, (response) => {
+                // 如果后台成功直接通过已授权的 FSSA 句柄静默写入并唤起了客户端，则无需弹窗引导
+                if (response && response.status === 'success' && response.direct) {
+                    console.log('AIchat2doc: 长对话后台静默直写成功');
+                    resolve({ overlayTakenOver: false });
+                    return;
+                }
+                // 否则（如未授权或授权失效），把网页端的毛玻璃进度浮窗转换为"操作决策面板"，展示按钮
+                showLongContentOptionsOverlay(content, `${fileName}.md`, settings);
+                resolve({ overlayTakenOver: true });
+            });
         });
     }
+}
+
+/**
+ * 网页端长对话暂存后的选项交互卡片
+ * 当直写失败时被调用，支持一键前往标签页授权与直接下载
+ * @param {string} content - Markdown 文本内容
+ * @param {string} fileName - 文件名称（含 .md）
+ * @param {Object} settings - 插件设置对象
+ */
+function showLongContentOptionsOverlay(content, fileName, settings) {
+    if (!progressOverlayEl) {
+        progressOverlayEl = document.createElement('div');
+        progressOverlayEl.className = 'aichat2doc-progress-overlay';
+        const card = document.createElement('div');
+        card.className = 'aichat2doc-progress-card';
+        progressOverlayEl.appendChild(card);
+        document.body.appendChild(progressOverlayEl);
+    }
+    const card = progressOverlayEl.querySelector('.aichat2doc-progress-card');
+    if (!card) return;
+    card.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'aichat2doc-progress-header';
+
+    const iconContainer = document.createElement('div');
+    iconContainer.className = 'aichat2doc-auth-icon-container';
+    iconContainer.innerHTML = `
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0 0 8px rgba(167,139,250,0.4)) !important; display: block !important; margin: 0 auto !important;">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        </svg>
+    `;
+    header.appendChild(iconContainer);
+
+    const title = document.createElement('div');
+    title.className = 'aichat2doc-progress-percent';
+    title.style.cssText = 'font-size: 20px !important; margin-top: 8px !important;';
+    title.textContent = '长对话保存就绪';
+    header.appendChild(title);
+
+    const desc = document.createElement('div');
+    desc.className = 'aichat2doc-progress-text';
+    desc.style.cssText = 'max-width: 300px !important; line-height: 1.6 !important; margin-top: 4px !important;';
+    const hasFolder = !!settings.vaultFolderName;
+    if (hasFolder) {
+        desc.textContent = `由于对话内容过长，需重新激活 Obsidian 写入目录 [${settings.vaultFolderName}] 的授权。`;
+    } else {
+        desc.textContent = '由于对话过长超出限制，建议在插件中授权 Obsidian 的库文件夹以一键保存。';
+    }
+    header.appendChild(desc);
+    card.appendChild(header);
+
+    const btnGroup = document.createElement('div');
+    btnGroup.className = 'aichat2doc-btn-group';
+    btnGroup.style.cssText = 'display: flex !important; flex-direction: column !important; width: 100% !important; gap: 10px !important; margin-top: 12px !important;';
+
+    const authBtn = document.createElement('button');
+    authBtn.className = 'aichat2doc-btn-primary';
+    authBtn.textContent = hasFolder ? '激活文件夹权限并保存' : '授权 Obsidian 文件夹并保存';
+    authBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        authBtn.disabled = true;
+        authBtn.dataset.originalText = authBtn.textContent;
+        authBtn.textContent = '正在等待授权完成...';
+        authBtn.style.opacity = '0.7';
+        chrome.runtime.sendMessage({ action: 'OPEN_TAB_AUTH' });
+    };
+    btnGroup.appendChild(authBtn);
+
+    const dlBtn = document.createElement('button');
+    dlBtn.className = 'aichat2doc-btn-secondary';
+    dlBtn.textContent = '直接下载 Markdown 笔记';
+    dlBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const cleanName = fileName.replace(/\.md$/i, '');
+        performDownload(content, cleanName);
+        chrome.storage.session.remove('pendingExport');
+        
+        title.textContent = '已开始下载';
+        desc.textContent = '长笔记已通过浏览器下载完成。';
+        btnGroup.style.display = 'none';
+        isExtracting = false;
+        setTimeout(hideExtractionProgress, 1200);
+    };
+    btnGroup.appendChild(dlBtn);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'aichat2doc-btn-gray';
+    cancelBtn.textContent = '取消';
+    cancelBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        chrome.storage.session.remove('pendingExport');
+        isExtracting = false;
+        hideExtractionProgress();
+    };
+    btnGroup.appendChild(cancelBtn);
+
+    card.appendChild(btnGroup);
 }
 
 /** 辅助功能：执行下载 */
@@ -1107,6 +1437,22 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     } else if (request.action === 'TOGGLE_ROUND_BUTTONS') {
         // popup 设置变更时动态控制全量导出按钮的显示/隐藏
         applyFullExportVisibility();
+        sendResponse({ status: 'ok' });
+    } else if (request.action === 'EXTRACT_FINISHED') {
+        isExtracting = false;
+        updateExtractionProgress(100, '保存成功！已写入 Obsidian。');
+        setTimeout(hideExtractionProgress, 1200);
+        sendResponse({ status: 'ok' });
+    } else if (request.action === 'EXTRACT_ERROR') {
+        const authBtn = progressOverlayEl ? progressOverlayEl.querySelector('.aichat2doc-btn-primary') : null;
+        if (authBtn && authBtn.disabled) {
+            authBtn.disabled = false;
+            authBtn.textContent = authBtn.dataset.originalText || '授权并保存';
+            authBtn.style.opacity = '1';
+        } else {
+            isExtracting = false;
+            hideExtractionProgress();
+        }
         sendResponse({ status: 'ok' });
     }
     return true;

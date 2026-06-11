@@ -2,8 +2,11 @@
  * @fileoverview 后台脚本 - 处理静默下载、协议跳转与长内容暂存
  * 利用 chrome.downloads API 绕过页面端的用户激活限制
  * 利用 chrome.storage.session 暂存全量对话提取结果
- * @version 0.0.22
+ * @version 0.0.23
  */
+
+// 存储当前处于激活状态的授权小窗口信息，映射关系为 windowId -> sourceTabId
+const activeAuthWindows = new Map();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'DOWNLOAD_FILE') {
@@ -12,8 +15,62 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleOpenObsidian(message, sender, sendResponse);
   } else if (message.action === 'STORE_EXPORT_CONTENT') {
     handleStoreExportContent(message, sender, sendResponse);
+  } else if (message.action === 'OPEN_TAB_AUTH') {
+    const sourceTabId = sender.tab ? sender.tab.id : '';
+    const tabUrl = chrome.runtime.getURL(`popup.html?mode=tab&sourceTabId=${sourceTabId}`);
+    
+    // 设置居中小窗口的宽度和高度
+    const width = 450;
+    const height = 340;
+    
+    // 获取当前浏览器窗口以进行居中位置计算
+    chrome.windows.getCurrent((currentWindow) => {
+      let left = undefined;
+      let top = undefined;
+      if (currentWindow) {
+        left = Math.round(currentWindow.left + (currentWindow.width - width) / 2);
+        top = Math.round(currentWindow.top + (currentWindow.height - height) / 2);
+      }
+      
+      chrome.windows.create({
+        url: tabUrl,
+        type: 'popup',
+        width: width,
+        height: height,
+        left: left,
+        top: top,
+        focused: true
+      }, (win) => {
+        if (win && sourceTabId) {
+          activeAuthWindows.set(win.id, sourceTabId);
+        }
+        sendResponse({ status: 'success' });
+      });
+    });
+  } else if (message.action === 'REMOVE_AUTH_WINDOW_MAP') {
+    // 授权成功时调用，将窗口从移除监听的映射表中删除，防止触发 onRemoved 错误回滚
+    if (message.windowId) {
+      activeAuthWindows.delete(message.windowId);
+    }
+    sendResponse({ status: 'ok' });
   }
   return true;
+});
+
+/**
+ * 监听窗口关闭事件
+ * 如果授权窗口被用户意外关闭且未完成保存，向源网页发送错误信息，以便恢复网页端按钮状态
+ */
+chrome.windows.onRemoved.addListener((windowId) => {
+  if (activeAuthWindows.has(windowId)) {
+    const sourceTabId = activeAuthWindows.get(windowId);
+    activeAuthWindows.delete(windowId);
+    if (sourceTabId) {
+      chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'window_closed' }).catch(() => {
+        // 忽略原 Tab 已经关闭时的报错
+      });
+    }
+  }
 });
 
 /**
@@ -138,7 +195,9 @@ async function openObsidianNoteBackground(vaultName, fileName, tabId) {
   const noteName = fileName.replace(/\.md$/i, '');
   const relPath = settings.vaultRelativePath ? settings.vaultRelativePath + '/' : '';
   const fullPath = relPath + noteName;
-  const url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(fullPath)}`;
+  // 按段编码路径，保留 '/' 作为目录分隔符不被编码为 %2F
+  const encodedPath = fullPath.split('/').map(s => encodeURIComponent(s)).join('/');
+  const url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodedPath}`;
   
   chrome.tabs.update(tabId, { url });
 }

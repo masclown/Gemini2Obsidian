@@ -62,6 +62,7 @@
 
 /* ========== Gemini 平台布局优化 ========== */
 /* 优化 Gemini 平台下的按钮栏容器布局，防止由于注入按钮和第三方插件（如 Voyager）导致按钮折行 */
+/* 同时强制操作栏始终可见，覆盖 Gemini 新版默认的 hover 才显示行为 */
 .buttons-container-v2,
 .actions-container-v2,
 [role="toolbar"].message-actions,
@@ -69,4 +70,167 @@
     flex-wrap: nowrap !important;
     max-width: none !important;
     width: auto !important;
+    /* 强制覆盖 Gemini 默认的 hover 显示机制，确保注入按钮始终可见 */
+    opacity: 1 !important;
+    visibility: visible !important;
+    display: flex !important;
+    pointer-events: auto !important;
+}
+
+/* 确保 AI 回复容器 footer 区域也保持可见且高度正常 */
+.response-container-footer,
+message-actions {
+    opacity: 1 !important;
+    visibility: visible !important;
+    height: auto !important;
+    min-height: fit-content !important;
+    overflow: visible !important;
+}
+
+/* ========== 网页端全量导出毛玻璃进度浮窗 ========== */
+.aichat2doc-progress-overlay {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    background: rgba(10, 10, 20, 0.45) !important;
+    backdrop-filter: blur(10px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+    z-index: 9999999 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-family: 'Segoe UI', 'Microsoft YaHei', -apple-system, sans-serif !important;
+    opacity: 1;
+    transition: opacity 0.3s ease !important;
+}
+
+.aichat2doc-progress-overlay.fade-out {
+    opacity: 0 !important;
+}
+
+.aichat2doc-progress-card {
+    background: rgba(26, 26, 46, 0.82) !important;
+    backdrop-filter: blur(20px) !important;
+    -webkit-backdrop-filter: blur(20px) !important;
+    border: 1px solid rgba(167, 139, 250, 0.25) !important;
+    border-radius: 16px !important;
+    padding: 28px 36px !important;
+    width: 380px !important;
+    max-width: 90% !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 30px rgba(124, 58, 237, 0.2) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 18px !important;
+    align-items: center !important;
+    animation: aichat2doc-zoom-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.aichat2doc-progress-header {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 10px !important;
+    width: 100% !important;
+}
+
+/* 渐变流光文字 */
+.aichat2doc-progress-percent {
+    font-size: 32px !important;
+    font-weight: 700 !important;
+    background: linear-gradient(135deg, #c4b5fd, #8b5cf6) !important;
+    -webkit-background-clip: text !important;
+    -webkit-text-fill-color: transparent !important;
+    letter-spacing: -0.5px !important;
+}
+
+.aichat2doc-progress-text {
+    font-size: 13px !important;
+    color: #a5a0c0 !important;
+    text-align: center !important;
+    line-height: 1.5 !important;
+    font-weight: 500 !important;
+}
+
+/* 进度条轨道 */
+.aichat2doc-progress-bar-track {
+    width: 100% !important;
+    height: 10px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border-radius: 5px !important;
+    overflow: hidden !important;
+    position: relative !important;
+}
+
+/* 带有流动斜纹效果的进度条 */
+.aichat2doc-progress-bar {
+    height: 100% !important;
+    width: 0% !important;
+    background: linear-gradient(90deg, #7c3aed, #c4b5fd) !important;
+    border-radius: 5px !important;
+    position: relative !important;
+    transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    overflow: hidden !important;
+}
+
+.aichat2doc-progress-bar::after {
+    content: '' !important;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    background-image: linear-gradient(
+        45deg,
+        rgba(255, 255, 255, 0.15) 25%,
+        transparent 25%,
+        transparent 50%,
+        rgba(255, 255, 255, 0.15) 50%,
+        rgba(255, 255, 255, 0.15) 75%,
+        transparent 75%,
+        transparent
+    ) !important;
+    background-size: 16px 16px !important;
+    animation: aichat2doc-bar-stripes 1s linear infinite !important;
+}
+
+/* 取消按钮 */
+.aichat2doc-progress-cancel-btn {
+    background: rgba(239, 68, 68, 0.08) !important;
+    border: 1px solid rgba(239, 68, 68, 0.25) !important;
+    color: #f87171 !important;
+    border-radius: 8px !important;
+    padding: 8px 24px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    outline: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+.aichat2doc-progress-cancel-btn:hover {
+    background: rgba(239, 68, 68, 0.2) !important;
+    border-color: #f87171 !important;
+    color: #ffffff !important;
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.2) !important;
+    transform: translateY(-1px) !important;
+}
+
+.aichat2doc-progress-cancel-btn:active {
+    transform: scale(0.97) translateY(0) !important;
+}
+
+/* ========== 动效动画 ========== */
+@keyframes aichat2doc-zoom-in {
+    from { opacity: 0; transform: scale(0.95); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes aichat2doc-bar-stripes {
+    from { background-position: 16px 0; }
+    to { background-position: 0 0; }
 }

@@ -464,3 +464,182 @@ body {
   border-color: #a78bfa !important;
   color: #ffffff !important;
 }
+
+/* ========== Popup 面板同步进度条 ========== */
+.progress-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: rgba(124, 58, 237, 0.06);
+  border: 1px solid rgba(124, 58, 237, 0.2);
+  border-radius: 8px;
+  margin-top: 2px;
+  transition: all 0.3s ease;
+}
+
+.progress-container.hidden {
+  display: none;
+}
+
+.progress-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: #a5a0c0;
+  font-weight: 500;
+}
+
+#progressStatus {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 80%;
+}
+
+#progressPercent {
+  color: #c4b5fd;
+  font-weight: 700;
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.progress-container .progress-bar-track {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+}
+
+.progress-container .progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #7c3aed, #c4b5fd);
+  border-radius: 3px;
+  position: relative;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+.progress-container .progress-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.15) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.15) 50%,
+    rgba(255, 255, 255, 0.15) 75%,
+    transparent 75%,
+    transparent
+  );
+  background-size: 12px 12px;
+  animation: aichat2doc-bar-stripes 1s linear infinite;
+}
+
+/* ========== Tab 授权专用模式样式 ========== */
+body.tab-auth-mode {
+  width: 100vw !important;
+  height: 100vh !important;
+  margin: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #111122 !important;
+  overflow: hidden !important;
+}
+
+body.tab-auth-mode .popup-container {
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+body.tab-auth-mode .popup-container > *:not(#tabAuthCard) {
+  display: none !important;
+}
+
+body.tab-auth-mode #tabAuthCard {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 20px !important;
+  padding: 24px 20px !important;
+  text-align: center !important;
+  width: 100% !important;
+  max-width: 400px !important;
+  box-sizing: border-box !important;
+  animation: aichat2doc-zoom-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.tab-auth-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.tab-auth-icon {
+  filter: drop-shadow(0 0 10px rgba(167, 139, 250, 0.4));
+}
+
+#tabAuthTitle {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0;
+  background: linear-gradient(135deg, #c4b5fd, #8b5cf6);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.tab-auth-body {
+  font-size: 13px;
+  color: #a5a0c0;
+  line-height: 1.6;
+  max-width: 320px;
+}
+
+.large-auth-btn {
+  width: 100%;
+  max-width: 280px;
+  padding: 12px 24px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 15px rgba(124, 58, 237, 0.3);
+  transition: all 0.2s ease;
+}
+
+.large-auth-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(124, 58, 237, 0.4);
+}
+
+.tab-auth-fallback-row {
+  margin-top: 10px;
+}
+
+.tab-auth-fallback {
+  font-size: 12px;
+  color: #a78bfa;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(167, 139, 250, 0.4);
+  padding-bottom: 2px;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.tab-auth-fallback:hover {
+  color: #c4b5fd;
+  border-color: #c4b5fd;
+}

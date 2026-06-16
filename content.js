@@ -1379,8 +1379,11 @@ async function performSave(content, preFile, preVault) {
                 // FSSA 尝试失败，降级到 obsidian://new
             }
         }
-        // 降级：obsidian://new 仅使用文件名（不含相对路径，因 Obsidian 协议不支持 name 参数中的路径）
-        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(fileName)}&content=${encoded}`;
+        // 降级：obsidian://new 尝试拼接相对路径（按段编码，保留 '/' 作为目录分隔符）
+        const relPath = effectiveSettings.vaultRelativePath ? effectiveSettings.vaultRelativePath.replace(/^\/+|\/+$/g, '') : '';
+        const pathWithName = relPath ? `${relPath}/${fileName}` : fileName;
+        const encodedName = pathWithName.split('/').map(s => encodeURIComponent(s)).join('/');
+        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodedName}&content=${encoded}`;
         chrome.runtime.sendMessage({ action: 'OPEN_OBSIDIAN', url: url });
         return { overlayTakenOver: false };
     } else {

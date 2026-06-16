@@ -217,5 +217,32 @@
   },
   "displaySection": {
     "message": "Display Settings"
+  },
+  "zkSectionTitle": {
+    "message": "ZK Note Meta Index"
+  },
+  "zkEnabledLabel": {
+    "message": "Enable ZK Note Mode"
+  },
+  "zkEnabledHint": {
+    "message": "Automatically add YAML Frontmatter, smart tags, and ZK filename format"
+  },
+  "zkAuthorLabel": {
+    "message": "Author Name"
+  },
+  "zkNoteTypeLabel": {
+    "message": "Note Type (type)"
+  },
+  "zkNoteTypeHint": {
+    "message": "The 'type' field in Frontmatter, defaults to 'note'"
+  },
+  "zkRelativePathLabel": {
+    "message": "ZK Save Sub-path"
+  },
+  "zkRelativePathHint": {
+    "message": "Sub-directory within Vault for ZK notes (relative to authorized Vault root folder)"
+  },
+  "zkPreviewLabel": {
+    "message": "Frontmatter Preview:"
   }
 }

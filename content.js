@@ -1,6 +1,6 @@
 /**
  * @fileoverview 主模块 - 适配多平台
- * @version 0.0.23
+ * @version 0.0.24
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
@@ -138,7 +138,12 @@ const DEFAULT_SETTINGS = {
     sourceMode: 'default',
     customSource: '',
     fileNameTemplate: '{YYYY}{MM}{DD}{HH}{mm}-{source}' + chrome.i18n.getMessage('chatLog'),
-    showRoundButtons: true  // 是否在操作栏显示全量导出按钮
+    showRoundButtons: true,  // 是否在操作栏显示全量导出按钮
+    // ===== ZK 笔记元索引设置（与 popup.js DEFAULT_SETTINGS 保持同步）=====
+    zkEnabled: false,
+    zkAuthor: 'Watchin',
+    zkRelativePath: 'ZK卡片',
+    zkNoteType: 'note'
 };
 
 /** 工具函数：获取设置 */
@@ -1119,8 +1124,13 @@ async function handleAction(actionBar, type) {
     const codeBlockEndFix = new RegExp('\\n\\s+(```)\\n', 'g');
     md = md.replace(codeBlockEndFix, '\n$1\n\n');
     
-    if (type === 'save') await performSave(md);
-    else await performDownload(md);
+    // ZK Frontmatter 注入
+    const settings = await getSettings();
+    md = applyZKFrontmatter(md, settings);
+    const preFile = settings.zkEnabled ? generateZKFileName(settings) : undefined;
+
+    if (type === 'save') await performSave(md, preFile);
+    else await performDownload(md, preFile);
 }
 
 /** 核心处理：全量提取动作 */
@@ -1208,7 +1218,9 @@ async function handleExtractAll(actionType) {
         // 4. 执行结果
         if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
         const settings = await getSettings();
-        const preFile = await generateFileName(settings);
+        // ZK Frontmatter 注入
+        fullMd = applyZKFrontmatter(fullMd, settings);
+        const preFile = settings.zkEnabled ? generateZKFileName(settings) : await generateFileName(settings);
         
         updateExtractionProgress(100, '提取完成，正在执行保存...');
 
@@ -1270,30 +1282,105 @@ async function generateFileName(settings) {
     return ts || src || chrome.i18n.getMessage('unnamed');
 }
 
+// ========== ZK 笔记元索引功能 ==========
+
+/**
+ * 为 Markdown 内容添加 YAML Frontmatter 头
+ * @param {string} content - 原始 Markdown 内容
+ * @param {Object} options - 配置选项
+ * @param {string} options.author - 作者名
+ * @param {string} options.type - 笔记类型 ('note' | 'log')
+ * @param {string[]} options.tags - 标签数组
+ * @returns {string} 带 Frontmatter 的完整 Markdown
+ */
+function addFrontmatter(content, options) {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+    let tagsStr;
+    if (!options.tags || options.tags.length === 0) {
+        tagsStr = 'tags: []';
+    } else {
+        tagsStr = 'tags:\n' + options.tags.map(t => `  - ${t}`).join('\n');
+    }
+
+    const frontmatter = `---\nauthor: ${options.author}\ncreated_at: ${dateStr}\nupdated_at: ${dateStr}\ntype: ${options.type}\n${tagsStr}\n---\n\n`;
+    return frontmatter + content;
+}
+
+/**
+ * 调度函数：若 ZK 模式启用，则为 Markdown 添加 Frontmatter
+ * @param {string} md - 原始 Markdown 内容
+ * @param {Object} settings - 插件设置对象
+ * @returns {string} 处理后的 Markdown（ZK 未启用时原样返回）
+ */
+function applyZKFrontmatter(md, settings) {
+    if (!settings.zkEnabled) return md;
+    const platform = getCurrentPlatform();
+    const platformName = platform ? platform.name : 'AI';
+    const tags = [`工具/${platformName}`];
+    const type = settings.zkNoteType || 'note';
+    return addFrontmatter(md, { author: settings.zkAuthor || 'Watchin', type, tags });
+}
+
+/**
+ * 生成 ZK 格式文件名：{YYYYMMDDHHmm}-{简短标题}
+ * @param {Object} settings - 插件设置对象
+ * @returns {string} 不含 .md 后缀的文件名
+ */
+function generateZKFileName(settings) {
+    const now = new Date(), pad = (n) => String(n).padStart(2, '0');
+    const ts = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const platform = getCurrentPlatform();
+    const platformName = platform ? platform.name : 'AI';
+    const rawTitle = platform ? platform.getChatTitle() : '';
+    let title = rawTitle ? rawTitle.replace(/[\\/:*?"<>|]/g, '_') : platformName;
+    if (title.length > 20) title = title.substring(0, 20);
+    return `${ts}-${title}`;
+}
+
 /**
  * 辅助功能：执行保存到 Obsidian
- * 只要 Markdown 编码后的长度低于 URL 最大阈值（约15000字符，覆盖99%场景），
- * 不论是否已配置本地授权文件夹，都将直接拼接相对路径并使用 obsidian://new 协议由 background.js 统一安全唤起，
- * 从而在"第一次点击"时便直接调起 Obsidian，无需用户去点右上角图标进行二次操作。
- * 若内容超长，则安全降级为暂存并提示。
+ * 短内容策略：优先通过 FSSA 直写 Vault（支持子目录），失败时降级为 obsidian://new（仅文件名，不含相对路径）。
+ * 长内容降级：暂存至 session storage，通过 popup 引导用户授权或下载。
  * @param {string} content - Markdown 笔记内容
  * @param {string} [preFile] - 指定的文件名（若不传则由配置规则自动生成）
  * @param {string} [preVault] - 指定的 Obsidian 库名（若不传则默认从配置获取）
  */
 async function performSave(content, preFile, preVault) {
     const settings = await getSettings();
-    const vault = preVault || settings.vaultName || 'Obsidian';
-    const fileName = preFile || await generateFileName(settings);
+    // ZK 模式下覆盖保存路径（浅拷贝避免副作用）
+    const effectiveSettings = (settings.zkEnabled && settings.zkRelativePath)
+        ? { ...settings, vaultRelativePath: settings.zkRelativePath }
+        : settings;
+    const vault = preVault || effectiveSettings.vaultName || 'Obsidian';
+    const fileName = preFile || await generateFileName(effectiveSettings);
     
     const encoded = encodeURIComponent(content);
 
     if (encoded.length < OBSIDIAN_URL_MAX_ENCODED) {
-        // 短内容：直接通过 obsidian://new 协议中继唤起，支持自定义相对目录（从配置获取并拼入 name）
-        const relPath = settings.vaultRelativePath ? settings.vaultRelativePath.replace(/^\/+|\/+$/g, '') : '';
-        const pathWithName = relPath ? `${relPath}/${fileName}` : fileName;
-        // 按段编码路径，保留 '/' 作为目录分隔符不被编码为 %2F
-        const encodedName = pathWithName.split('/').map(s => encodeURIComponent(s)).join('/');
-        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodedName}&content=${encoded}`;
+        // 短内容：优先尝试 FSSA 直写（支持子目录路径，传入 ZK 有效路径）
+        if (effectiveSettings.vaultFolderName) {
+            try {
+                const response = await new Promise((resolve) => {
+                    chrome.runtime.sendMessage({
+                        action: 'FSSA_TRY_WRITE',
+                        content: content,
+                        fileName: `${fileName}.md`,
+                        vaultName: vault,
+                        vaultRelativePath: effectiveSettings.vaultRelativePath
+                    }, resolve);
+                });
+                if (response && response.status === 'success') {
+                    return { overlayTakenOver: false };
+                }
+            } catch (e) {
+                // FSSA 尝试失败，降级到 obsidian://new
+            }
+        }
+        // 降级：obsidian://new 仅使用文件名（不含相对路径，因 Obsidian 协议不支持 name 参数中的路径）
+        const url = `obsidian://new?vault=${encodeURIComponent(vault)}&name=${encodeURIComponent(fileName)}&content=${encoded}`;
         chrome.runtime.sendMessage({ action: 'OPEN_OBSIDIAN', url: url });
         return { overlayTakenOver: false };
     } else {
@@ -1303,7 +1390,8 @@ async function performSave(content, preFile, preVault) {
                 action: 'STORE_EXPORT_CONTENT',
                 content: content,
                 fileName: `${fileName}.md`,
-                vaultName: vault
+                vaultName: vault,
+                vaultRelativePath: effectiveSettings.vaultRelativePath
             }, (response) => {
                 // 如果后台成功直接通过已授权的 FSSA 句柄静默写入并唤起了客户端，则无需弹窗引导
                 if (response && response.status === 'success' && response.direct) {
@@ -1312,7 +1400,7 @@ async function performSave(content, preFile, preVault) {
                     return;
                 }
                 // 否则（如未授权或授权失效），把网页端的毛玻璃进度浮窗转换为"操作决策面板"，展示按钮
-                showLongContentOptionsOverlay(content, `${fileName}.md`, settings);
+                showLongContentOptionsOverlay(content, `${fileName}.md`, effectiveSettings);
                 resolve({ overlayTakenOver: true });
             });
         });

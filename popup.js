@@ -1,7 +1,7 @@
 /**
  * @fileoverview 弹出设置界面逻辑 - 加载/保存用户设置（含文件名自定义、FSSA 直写 Vault）
  * 支持 i18n 国际化，自动跟随浏览器语言
- * @version 0.0.23
+ * @version 0.0.24
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
@@ -21,7 +21,12 @@ const DEFAULT_SETTINGS = {
   sourceMode: 'default',          // 'default' | 'custom'
   customSource: '',               // 自定义来源文本
   fileNameTemplate: '{YYYY}{MM}{DD}{HH}{mm}-{source}' + chrome.i18n.getMessage('chatLog'),
-  showRoundButtons: true          // 是否在对话下方显示导出按钮
+  showRoundButtons: true,         // 是否在对话下方显示导出按钮
+  // ===== ZK 笔记元索引设置（与 content.js DEFAULT_SETTINGS 保持同步）=====
+  zkEnabled: false,
+  zkAuthor: 'Watchin',
+  zkRelativePath: 'ZK卡片',
+  zkNoteType: 'note'
 };
 
 // ========== IndexedDB 工具函数（用于存取 FileSystemDirectoryHandle）==========
@@ -111,6 +116,14 @@ function generatePreview() {
     title: chrome.i18n.getMessage('sampleTitle') || '关于AI的探讨'
   };
 
+  // ZK 模式下使用专用文件名格式预览
+  const zkEnabledEl = document.getElementById('zkEnabled');
+  if (zkEnabledEl && zkEnabledEl.checked) {
+    const zkTs = `${vars.YYYY}${vars.MM}${vars.DD}${vars.HH}${vars.mm}`;
+    const zkTitle = vars.title.length > 20 ? vars.title.substring(0, 20) : vars.title;
+    return `${zkTs}-${zkTitle}`;
+  }
+
   const mode = document.getElementById('fileNameMode').value;
 
   if (mode === 'template') {
@@ -156,7 +169,14 @@ async function updatePreview() {
     const pathText = document.getElementById('savePathPreview');
     
     if (res.vaultFolderName) {
-      const relPath = document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, '');
+      // ZK 模式下使用 zkRelativePath，否则使用常规 vaultRelativePath
+      const zkEnabledEl = document.getElementById('zkEnabled');
+      let relPath;
+      if (zkEnabledEl && zkEnabledEl.checked) {
+        relPath = document.getElementById('zkRelativePath').value.trim().replace(/^\/+|\/+$/g, '');
+      } else {
+        relPath = document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, '');
+      }
       // 拼接一个更像“绝对路径”的字符串，由授权的根文件夹开始
       const fullPath = '/' + [res.vaultFolderName, relPath, fileName + '.md']
         .filter(p => p)
@@ -185,6 +205,38 @@ function toggleSourceMode() {
   updatePreview();
 }
 
+// ========== ZK 笔记元索引设置 ==========
+
+/**
+ * 根据 ZK 总开关状态显示/隐藏 ZK 详细设置区
+ */
+function toggleZKSettings() {
+  const enabled = document.getElementById('zkEnabled').checked;
+  const detail = document.getElementById('zkDetailSettings');
+  if (detail) detail.style.display = enabled ? 'block' : 'none';
+  updateZKFrontmatterPreview();
+  updatePreview();
+}
+
+/**
+ * 更新 Frontmatter 预览区显示
+ */
+function updateZKFrontmatterPreview() {
+  const previewEl = document.getElementById('zkFrontmatterPreview');
+  if (!previewEl) return;
+  const enabled = document.getElementById('zkEnabled').checked;
+  if (!enabled) {
+    previewEl.textContent = '(ZK 模式未启用)';
+    return;
+  }
+  const author = document.getElementById('zkAuthor').value.trim() || 'Watchin';
+  const noteType = document.getElementById('zkNoteType').value.trim() || 'note';
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  previewEl.textContent = `---\nauthor: ${author}\ncreated_at: ${dateStr}\nupdated_at: ${dateStr}\ntype: ${noteType}\ntags:\n  - 工具/Gemini\n---`;
+}
+
 // ========== 设置加载/保存 ==========
 
 /**
@@ -201,6 +253,13 @@ function loadSettings() {
     document.getElementById('customSource').value = result.customSource || '';
     document.getElementById('fileNameTemplate').value = result.fileNameTemplate || DEFAULT_SETTINGS.fileNameTemplate;
     document.getElementById('showRoundButtons').checked = result.showRoundButtons !== undefined ? result.showRoundButtons : DEFAULT_SETTINGS.showRoundButtons;
+
+    // ZK 设置加载
+    document.getElementById('zkEnabled').checked = result.zkEnabled !== undefined ? result.zkEnabled : DEFAULT_SETTINGS.zkEnabled;
+    document.getElementById('zkAuthor').value = result.zkAuthor || DEFAULT_SETTINGS.zkAuthor;
+    document.getElementById('zkRelativePath').value = result.zkRelativePath || DEFAULT_SETTINGS.zkRelativePath;
+    document.getElementById('zkNoteType').value = result.zkNoteType || DEFAULT_SETTINGS.zkNoteType;
+    toggleZKSettings();
 
     toggleFileNameMode();
     toggleSourceMode();
@@ -228,7 +287,12 @@ function saveSettings() {
     sourceMode: document.getElementById('sourceMode').value,
     customSource: document.getElementById('customSource').value.trim(),
     fileNameTemplate: document.getElementById('fileNameTemplate').value.trim() || DEFAULT_SETTINGS.fileNameTemplate,
-    showRoundButtons: document.getElementById('showRoundButtons').checked
+    showRoundButtons: document.getElementById('showRoundButtons').checked,
+    // ZK 设置保存
+    zkEnabled: document.getElementById('zkEnabled').checked,
+    zkAuthor: document.getElementById('zkAuthor').value.trim() || DEFAULT_SETTINGS.zkAuthor,
+    zkRelativePath: document.getElementById('zkRelativePath').value.trim() || DEFAULT_SETTINGS.zkRelativePath,
+    zkNoteType: document.getElementById('zkNoteType').value.trim() || DEFAULT_SETTINGS.zkNoteType
   };
 
   chrome.storage.local.set(settings, () => {
@@ -507,6 +571,12 @@ document.getElementById('customSource').addEventListener('input', updatePreview)
 document.getElementById('fileNameTemplate').addEventListener('input', updatePreview);
 document.getElementById('vaultRelativePath').addEventListener('input', updatePreview); // 相对路径变更同步预览
 
+// ZK 笔记元索引设置
+document.getElementById('zkEnabled').addEventListener('change', toggleZKSettings);
+document.getElementById('zkAuthor').addEventListener('input', updateZKFrontmatterPreview);
+document.getElementById('zkRelativePath').addEventListener('input', updatePreview);
+document.getElementById('zkNoteType').addEventListener('input', updateZKFrontmatterPreview);
+
 // Vault 文件夹选择
 document.getElementById('selectFolderBtn').addEventListener('click', handleSelectFolder);
 
@@ -600,16 +670,17 @@ async function handleAllChatAction(action) {
   }, 5 * 60 * 1000);
 
   chrome.tabs.sendMessage(tab.id, { action: 'EXTRACT_ALL_CHAT', type: action }, (response) => {
-    // 消息已送达 content.js，释放 popup 侧的操作锁
-    // 真正的防重入由 content.js 的 isExtracting 锁负责
+    // 无论成功与否，消息已送达（或失败），清除安全超时定时器
     clearTimeout(actionSafetyTimer);
     actionSafetyTimer = null;
-    isActionInProgress = false;
+
     if (chrome.runtime.lastError) {
+      isActionInProgress = false;
       setActionStatus(false);
       showStatus(chrome.i18n.getMessage('noChatFound'), 'error');
       return;
     }
+    // 成功送达：保持 isActionInProgress = true，等 EXTRACT_FINISHED / EXTRACT_ERROR 消息释放
   });
 }
 

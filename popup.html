@@ -169,6 +169,57 @@
 
     <div class="section-divider"></div>
 
+    <!-- ===== ZK 笔记元索引设置 ===== -->
+    <div class="section-title">
+      <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
+        <path d="M2 2h12v12H2V2zm1 1v10h10V3H3zm1 2h8v1H4V5zm0 2h8v1H4V7zm0 2h5v1H4V9z" fill="currentColor"/>
+      </svg>
+      <span data-i18n="zkSectionTitle">ZK 笔记元索引</span>
+    </div>
+
+    <!-- ZK 总开关 -->
+    <div class="setting-group">
+      <label class="toggle-label" for="zkEnabled">
+        <span class="toggle-text" data-i18n="zkEnabledLabel">启用 ZK 笔记模式</span>
+        <input type="checkbox" id="zkEnabled" class="toggle-input">
+        <span class="toggle-slider"></span>
+      </label>
+      <p class="setting-hint" data-i18n="zkEnabledHint">启用后将自动添加 YAML Frontmatter、智能标签和 ZK 文件名格式</p>
+    </div>
+
+    <!-- ZK 详细设置（受总开关控制显隐） -->
+    <div id="zkDetailSettings" style="display: none;">
+      <!-- 作者名 -->
+      <div class="setting-group">
+        <label class="setting-label" for="zkAuthor" data-i18n="zkAuthorLabel">作者名称</label>
+        <input type="text" id="zkAuthor" class="setting-input" placeholder="Watchin" spellcheck="false">
+      </div>
+
+      <!-- 笔记类型 -->
+      <div class="setting-group">
+        <label class="setting-label" for="zkNoteType" data-i18n="zkNoteTypeLabel">笔记类型 (type)</label>
+        <input type="text" id="zkNoteType" class="setting-input" placeholder="note" spellcheck="false">
+        <p class="setting-hint" data-i18n="zkNoteTypeHint">Frontmatter 中的 type 字段，默认为 note</p>
+      </div>
+
+      <!-- ZK 保存子路径 -->
+      <div class="setting-group">
+        <label class="setting-label" for="zkRelativePath" data-i18n="zkRelativePathLabel">ZK 保存子路径</label>
+        <input type="text" id="zkRelativePath" class="setting-input" placeholder="ZK卡片" spellcheck="false">
+        <p class="setting-hint" data-i18n="zkRelativePathHint">笔记在 Vault 内的保存子目录（相对于已授权的 Vault 根文件夹）</p>
+      </div>
+
+      <!-- Frontmatter 预览 -->
+      <div class="preview-box">
+        <div class="preview-row">
+          <span class="preview-label" data-i18n="zkPreviewLabel">Frontmatter 预览：</span>
+        </div>
+        <pre id="zkFrontmatterPreview" class="zk-frontmatter-preview">---</pre>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
     <!-- ===== 保存按钮 ===== -->
     <div class="button-group">
       <button id="saveBtn" class="save-btn">
@@ -210,7 +261,7 @@
     </div>
 
     <div class="popup-footer">
-      <span class="version-info">v0.0.23</span>
+      <span class="version-info">v0.0.24</span>
     </div>
   </div>
 

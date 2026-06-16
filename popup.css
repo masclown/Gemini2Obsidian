@@ -643,3 +643,20 @@ body.tab-auth-mode #tabAuthCard {
   color: #c4b5fd;
   border-color: #c4b5fd;
 }
+
+/* ========== ZK 笔记元索引设置 ========== */
+
+.zk-frontmatter-preview {
+  margin-top: 8px;
+  padding: 10px 12px;
+  font-family: 'Fira Code', 'Consolas', 'Monaco', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #a7f3d0;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  white-space: pre;
+  overflow-x: auto;
+  max-height: 180px;
+}

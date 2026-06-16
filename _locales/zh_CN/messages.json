@@ -217,5 +217,32 @@
   },
   "displaySection": {
     "message": "显示设置"
+  },
+  "zkSectionTitle": {
+    "message": "ZK 笔记元索引"
+  },
+  "zkEnabledLabel": {
+    "message": "启用 ZK 笔记模式"
+  },
+  "zkEnabledHint": {
+    "message": "启用后将自动添加 YAML Frontmatter、智能标签和 ZK 文件名格式"
+  },
+  "zkAuthorLabel": {
+    "message": "作者名称"
+  },
+  "zkNoteTypeLabel": {
+    "message": "笔记类型 (type)"
+  },
+  "zkNoteTypeHint": {
+    "message": "Frontmatter 中的 type 字段，默认为 note"
+  },
+  "zkRelativePathLabel": {
+    "message": "ZK 保存子路径"
+  },
+  "zkRelativePathHint": {
+    "message": "笔记在 Vault 内的保存子目录（相对于已授权的 Vault 根文件夹）"
+  },
+  "zkPreviewLabel": {
+    "message": "Frontmatter 预览："
   }
 }

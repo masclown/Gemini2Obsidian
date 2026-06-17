@@ -222,10 +222,29 @@ const PLATFORMS = {
         match: () => window.location.hostname.includes('gemini.google.com'),
         /**
          * 获取 Gemini 当前会话标题（多重兼容策略）
-         * 策略优先级：DOM 选择器 → 侧边栏活跃项 → document.title 解析 → 首条用户提问
+         * 策略优先级：笔记本检测(document.title) → DOM 选择器 → 侧边栏活跃项 → document.title 解析 → 首条用户提问
          * @returns {string} 会话标题或默认值
          */
         getChatTitle: () => {
+            // 策略0：笔记本场景检测 — 在笔记本中查看对话时，DOM 选择器会匹配到笔记本名称而非原始对话主题
+            // 此时 document.title（浏览器标签页标题）包含真实的对话主题，应优先使用
+            const isNotebook = /\/notebook/i.test(window.location.pathname)
+                || /\/notebook/i.test(window.location.href.replace(window.location.origin, ''))
+                || !!document.querySelector('[data-test-id*="notebook"], [class*="notebook-title"], [aria-label*="notebook" i], [aria-label*="笔记本"]');
+            if (isNotebook) {
+                const nbTitle = document.title.replace(/\s*[-–—|]\s*(Google\s*)?Gemini.*$/i, '').trim();
+                if (nbTitle && nbTitle !== 'Gemini' && nbTitle !== 'Google Gemini' && nbTitle !== 'New chat' && nbTitle !== '新对话') {
+                    return nbTitle;
+                }
+                // 笔记本模式下 document.title 解析失败，回退到首条用户提问
+                const nbFirstQuery = document.querySelector('user-query, [data-message-author-role="user"]');
+                if (nbFirstQuery) {
+                    const queryText = nbFirstQuery.textContent.trim().replace(/\s+/g, ' ');
+                    if (queryText) return queryText.length > 30 ? queryText.substring(0, 30) + '...' : queryText;
+                }
+                return '';
+            }
+
             // 策略1：尝试多种 DOM 选择器（覆盖不同版本的 Gemini UI）
             const selectors = [
                 '[data-test-id="conversation-title"]',

@@ -229,7 +229,6 @@ const PLATFORMS = {
             // 策略0：笔记本场景检测 — 在笔记本中查看对话时，DOM 选择器会匹配到笔记本名称而非原始对话主题
             // 此时 document.title（浏览器标签页标题）包含真实的对话主题，应优先使用
             const isNotebook = /\/notebook/i.test(window.location.pathname)
-                || /\/notebook/i.test(window.location.href.replace(window.location.origin, ''))
                 || !!document.querySelector('[data-test-id*="notebook"], [class*="notebook-title"], [aria-label*="notebook" i], [aria-label*="笔记本"]');
             if (isNotebook) {
                 const nbTitle = document.title.replace(/\s*[-–—|]\s*(Google\s*)?Gemini.*$/i, '').trim();

@@ -844,23 +844,23 @@ const PLATFORMS = {
                 }
             });
         },
-        /** 获取对话轮次节点（Doubao 使用 union_message 包裹每条消息） */
+        /** 获取对话轮次节点：遍历消息行 .v_list_row，按 send-msg 发送气泡/.md-box-root 区分用户与 AI 并配对 */
         getRoundNodes: () => {
-            // 新版豆包移除了 message testid；以 .md-box-root（AI 正文根）为锚点识别 AI 回复
             const rounds = [];
-            document.querySelectorAll('.md-box-root').forEach(md => {
-                let aiNode = md;
-                for (let i = 0; i < 6 && aiNode.parentElement; i++) {
-                    aiNode = aiNode.parentElement;
-                    const cls = typeof aiNode.className === 'string' ? aiNode.className : '';
-                    if (/flex-grow|message|msg/i.test(cls)) break;
+            let currentUser = null;
+            document.querySelectorAll('.v_list_row').forEach(row => {
+                if (!(row.innerText || '').trim()) return; // 跳过空白占位行
+                if (row.querySelector('[class*="send-msg"]')) {
+                    currentUser = row; // 用户提问（发送气泡）
+                } else if (row.querySelector('.md-box-root')) {
+                    rounds.push({ userNode: currentUser, aiNode: row, anchorNode: row }); // AI 回复，与前一条用户提问配对
+                    currentUser = null;
                 }
-                rounds.push({ userNode: null, aiNode: aiNode, anchorNode: aiNode });
             });
             return rounds;
         },
         /** 提取用户消息文本内容 */
-        getUserContentNode: (node) => node.querySelector('[data-testid="message_text_content"]') || node.querySelector('.message-content') || node,
+        getUserContentNode: (node) => node.querySelector('.md-box-root') || node.querySelector('[data-testid="message_text_content"]') || node.querySelector('.message-content') || node,
         /** 提取 AI 回复渲染的 markdown 内容 */
         getAIContentNode: (node) => node.querySelector('.md-box-root') || node.querySelector('.flow-markdown-body') || node.querySelector('[data-testid="message_text_content"]') || node
     },

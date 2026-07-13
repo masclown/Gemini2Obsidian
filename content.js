@@ -1,6 +1,6 @@
 /**
  * @fileoverview 主模块 - 适配多平台
- * @version 0.0.24
+ * @version 0.0.26
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
@@ -77,9 +77,15 @@ function showExtractionProgress(type) {
         hideExtractionProgress();
     };
 
+    const hint = document.createElement('div');
+    hint.className = 'aichat2doc-progress-hint';
+    hint.id = 'aichat2doc-progress-hint';
+    hint.style.cssText = 'display: none !important; margin-top: 10px !important; font-size: 12px !important; line-height: 1.5 !important; opacity: 0.72 !important; max-width: 300px !important; text-align: center !important;';
+
     card.appendChild(header);
     card.appendChild(track);
     card.appendChild(cancelBtn);
+    card.appendChild(hint);
     progressOverlayEl.appendChild(card);
 
     document.body.appendChild(progressOverlayEl);
@@ -125,6 +131,18 @@ function hideExtractionProgress() {
     setTimeout(() => {
         overlay.remove();
     }, 300);
+}
+
+/**
+ * 在进度浮窗底部显示一行浅色引导提示（不打断当前流程）
+ * @param {string} text - 提示文本
+ */
+function showProgressHint(text) {
+    const hintEl = document.getElementById('aichat2doc-progress-hint');
+    if (hintEl) {
+        hintEl.textContent = text;
+        hintEl.style.setProperty('display', 'block', 'important');
+    }
 }
 
 /** 默认设置值 */
@@ -554,6 +572,8 @@ const PLATFORMS = {
         getCopyButtons: () => Array.from(document.querySelectorAll('.ds-button')).filter(btn => {
             const isCopyBtn = btn.querySelector('svg')?.innerHTML.includes('M6.1492');
             if (!isCopyBtn) return false;
+            // 排除代码块顶栏的复制按钮（位于正文 .ds-markdown / 代码块内），仅保留消息级操作栏按钮
+            if (btn.closest('.ds-markdown, .ds-assistant-message-main-content, [class*="md-code-block"]')) return false;
             
             // 向上溯源：确认该按钮所在的上下文环境是否存在 AI 回复内容 (.ds-markdown)
             // 只有 AI 回复才有 markdown 容器，用户提问通常没有，以此区分
@@ -590,6 +610,13 @@ const PLATFORMS = {
             copyBtn.insertAdjacentElement('afterend', dlBtn);
         },
         getContentNode: (actionBar) => {
+            // 新版 DeepSeek 将"思考过程/搜索UI"与答案分离；答案主体为 .ds-assistant-message-main-content
+            const msg = actionBar.closest('.ds-message');
+            if (msg) {
+                const main = msg.querySelector('.ds-assistant-message-main-content');
+                if (main) return main;
+            }
+            // 兜底：向上查找并取最后一个 .ds-markdown
             let currentEl = actionBar;
             while (currentEl && currentEl !== document.body) { const parent = currentEl.parentElement; if (!parent) break; const mdNodes = Array.from(parent.querySelectorAll('.ds-markdown')); if (mdNodes.length > 0) return mdNodes[mdNodes.length - 1]; currentEl = parent; }
             return null;
@@ -626,7 +653,7 @@ const PLATFORMS = {
             return rounds;
         },
         getUserContentNode: (userNode) => userNode,
-        getAIContentNode: (aiNode) => aiNode
+        getAIContentNode: (aiNode) => aiNode.querySelector('.ds-assistant-message-main-content') || aiNode
     },
     kimi: {
         name: 'Kimi',
@@ -682,16 +709,17 @@ const PLATFORMS = {
         },
         /** 从操作栏向上回溯找到 AI 回复的 markdown 内容区域 */
         getContentNode: (actionBar) => {
-            // 操作栏在 .segment-content 同级，内容在 .segment-content-box > .markdown-container
+            // 一条回复可能被 .container-block 卡片分隔成多个 .markdown-container，
+            // 返回包含全部 markdown 块的 .segment-content-box，避免只取到前半段
             const segContent = actionBar.closest('.segment-content') || actionBar.closest('[class*="segment"]');
             if (segContent) {
-                return segContent.querySelector('.markdown-container') || segContent.querySelector('.markdown');
+                return segContent.querySelector('.segment-content-box') || segContent.querySelector('.markdown-container') || segContent.querySelector('.markdown') || segContent;
             }
             return null;
         },
         /** Kimi 特定 DOM 清理：移除操作按钮、代码块头部复制按钮、搜索结果卡片等 */
         cleanDOM: (clone) => {
-            clone.querySelectorAll('.segment-assistant-actions, .segment-user-actions, .icon-button, .simple-button, .toolcall-container, .okc-cards-container, svg, button').forEach(n => n.remove());
+            clone.querySelectorAll('.segment-assistant-actions, .segment-user-actions, .icon-button, .simple-button, .toolcall-container, .okc-cards-container, .container-block, svg, button').forEach(n => n.remove());
             // 清理代码块头部（保留代码内容）
             clone.querySelectorAll('.segment-code-header').forEach(h => h.remove());
             // 处理代码块：提取纯文本到 <pre><code> 结构
@@ -726,7 +754,7 @@ const PLATFORMS = {
         /** 提取用户消息的文本内容 */
         getUserContentNode: (node) => node.querySelector('.user-content') || node,
         /** 提取 AI 回复的 markdown 内容 */
-        getAIContentNode: (node) => node.querySelector('.markdown-container') || node.querySelector('.markdown') || node
+        getAIContentNode: (node) => node.querySelector('.segment-content-box') || node.querySelector('.markdown-container') || node.querySelector('.markdown') || node
     },
     doubao: {
         name: 'Doubao',
@@ -781,11 +809,20 @@ const PLATFORMS = {
         },
         /** 从操作栏向上查找 AI 回复内容节点 */
         getContentNode: (actionBar) => {
-            // 操作栏与消息内容在同一个 message_container 中
+            // 新版豆包移除了 message testid，正文根为 .md-box-root（其兄弟节点为思考折叠块/相关视频卡片，天然排除）
+            // 从操作栏向上找到最近包含 .md-box-root 的祖先并返回该正文根
+            let cur = actionBar;
+            while (cur && cur !== document.body) {
+                const parent = cur.parentElement;
+                if (!parent) break;
+                const md = parent.querySelector('.md-box-root');
+                if (md) return md;
+                cur = parent;
+            }
+            // 兜底：兼容旧结构
             const container = actionBar.closest('[data-testid="receive_message"]') || actionBar.closest('[data-testid="union_message"]') || actionBar.closest('[data-testid="message_container"]');
             if (container) {
-                // 优先寻找 flow-markdown-body（AI回复的渲染内容）
-                return container.querySelector('.flow-markdown-body') || container.querySelector('[data-testid="message_text_content"]');
+                return container.querySelector('.md-box-root') || container.querySelector('.flow-markdown-body') || container.querySelector('[data-testid="message_text_content"]');
             }
             return null;
         },
@@ -809,26 +846,23 @@ const PLATFORMS = {
         },
         /** 获取对话轮次节点（Doubao 使用 union_message 包裹每条消息） */
         getRoundNodes: () => {
-            const allMessages = document.querySelectorAll('[data-testid="union_message"]');
+            // 新版豆包移除了 message testid；以 .md-box-root（AI 正文根）为锚点识别 AI 回复
             const rounds = [];
-            let currentUser = null;
-            allMessages.forEach(msg => {
-                // 通过是否包含 receive_message 来区分用户/AI
-                if (msg.querySelector('[data-testid="receive_message"]')) {
-                    if (currentUser) {
-                        rounds.push({ userNode: currentUser, aiNode: msg, anchorNode: msg });
-                        currentUser = null;
-                    }
-                } else if (msg.querySelector('[data-testid="send_message"]') || msg.querySelector('.message.sent')) {
-                    currentUser = msg;
+            document.querySelectorAll('.md-box-root').forEach(md => {
+                let aiNode = md;
+                for (let i = 0; i < 6 && aiNode.parentElement; i++) {
+                    aiNode = aiNode.parentElement;
+                    const cls = typeof aiNode.className === 'string' ? aiNode.className : '';
+                    if (/flex-grow|message|msg/i.test(cls)) break;
                 }
+                rounds.push({ userNode: null, aiNode: aiNode, anchorNode: aiNode });
             });
             return rounds;
         },
         /** 提取用户消息文本内容 */
         getUserContentNode: (node) => node.querySelector('[data-testid="message_text_content"]') || node.querySelector('.message-content') || node,
         /** 提取 AI 回复渲染的 markdown 内容 */
-        getAIContentNode: (node) => node.querySelector('.flow-markdown-body') || node.querySelector('[data-testid="message_text_content"]') || node
+        getAIContentNode: (node) => node.querySelector('.md-box-root') || node.querySelector('.flow-markdown-body') || node.querySelector('[data-testid="message_text_content"]') || node
     },
     qianwen: {
         name: 'Qianwen',
@@ -842,27 +876,26 @@ const PLATFORMS = {
         },
         /** 查找 AI 回复操作栏中的可靠锚点按钮 */
         getCopyButtons: () => {
-            return Array.from(document.querySelectorAll('[class*="leftArea"], [class*="answerToolsContent"]'))
-                .map(bar => bar.querySelector('button, [data-icon-type]') || bar.lastElementChild || bar)
+            // 新版千问：AI 回答位于 .chat-answers-card-wrap，工具栏图标为 div.size-6.cursor-pointer
+            return Array.from(document.querySelectorAll('.chat-answers-card-wrap'))
+                .map(card => card.querySelector('div[class*="cursor-pointer"][class*="size-6"]'))
                 .filter(Boolean);
         },
         /** 操作栏是含复制按钮的 leftArea 容器 */
-        getActionBar: (btn) => btn.closest('[class*="leftArea"]') || btn.closest('[class*="answerToolsContent"]') || btn.closest('.flex.gap-4') || btn.parentElement,
+        getActionBar: (btn) => btn.closest('.flex.items-center') || btn.parentElement,
         /** 检查操作栏中是否已注入导出按钮 */
-        hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="qianwen-to-obsidian-btn"]'),
+        hasInjected: (actionBar) => (actionBar.closest('.chat-answers-card-wrap') || actionBar).querySelector('[data-test-id="qianwen-to-obsidian-btn"]'),
         /** 注入单条导出 + 全量导出按钮 */
         inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
             /**
-             * 创建一个与千问原生操作按钮风格一致的按钮
+             * 克隆千问原生工具栏图标按钮（div.size-6.cursor-pointer），仅替换其中的 SVG 图标以保持风格一致
              */
             const createBtn = (title, svgPath, id, handler, extraClass) => {
-                const btn = document.createElement('button');
-                btn.className = 'relative inline-flex items-center justify-center gap-1 whitespace-nowrap align-middle font-normal transition-[opacity,shadow,transform] duration-200 focus-visible:outline-none ring-none cursor-pointer px-2 rounded-6 text-secondary h-6';
-                if (extraClass) btn.classList.add(extraClass);
+                const btn = copyBtn.cloneNode(true);
                 btn.setAttribute('data-test-id', id);
+                if (extraClass) btn.classList.add(extraClass);
                 btn.title = title;
                 btn.setAttribute('aria-label', title);
-                btn.type = 'button';
                 btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="${svgPath}"/></svg>`;
                 btn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); handler(); };
                 return btn;
@@ -873,8 +906,7 @@ const PLATFORMS = {
             // 全量导出按钮
             const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'qianwen-save-all-btn', saveAllHandler, 'aichat2doc-full-export');
             const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'qianwen-download-all-btn', downloadAllHandler, 'aichat2doc-full-export');
-            // 插入到操作栏中、复制按钮后面
-            const parent = copyBtn.parentElement || actionBar;
+            // 插入到工具栏中、复制按钮后面
             copyBtn.insertAdjacentElement('afterend', obAllBtn);
             copyBtn.insertAdjacentElement('afterend', dlAllBtn);
             copyBtn.insertAdjacentElement('afterend', obBtn);
@@ -882,15 +914,30 @@ const PLATFORMS = {
         },
         /** 从操作栏向上查找对应的 AI 回复内容区 */
         getContentNode: (actionBar) => {
-            // 操作栏在 .mt-4 中，与 tongyi-markdown 内容同在一个父容器内
-            const parent = actionBar.closest('[class*="content-"]') || actionBar.closest('[class*="msg-"]') || actionBar.parentElement?.parentElement;
-            if (parent) {
-                return parent.querySelector('.tongyi-markdown') || parent.querySelector('[class*="tongyi-markdown"]');
+            // 新版千问：AI 正文为 .qk-markdown，位于 .chat-answers-card-wrap 内
+            const card = actionBar.closest('.chat-answers-card-wrap');
+            if (card) {
+                // 优先取包含正文+文件卡片的答案主体（含 .qk-markdown 时），否则回退到纯 markdown
+                const body = card.querySelector('.answer-common-card');
+                if (body && body.querySelector('.qk-markdown')) return body;
+                return card.querySelector('.qk-markdown') || card.querySelector('.tongyi-markdown');
             }
-            return null;
+            const parent = actionBar.closest('[class*="content-"]') || actionBar.parentElement?.parentElement;
+            return parent ? (parent.querySelector('.qk-markdown') || parent.querySelector('.tongyi-markdown')) : null;
         },
         /** Qianwen 特定 DOM 清理 */
         cleanDOM: (clone) => {
+            // 文件卡片：提取文件名与大小，转为可读附件标注（千问未在 DOM 暴露下载 URL，无法生成可点击链接）
+            clone.querySelectorAll('.report-file-item').forEach(item => {
+                const nameEl = item.querySelector('.file-name');
+                const name = nameEl ? nameEl.textContent.trim() : '';
+                if (!name) return;
+                const sizeEl = item.querySelector('.file-size');
+                const size = sizeEl ? sizeEl.textContent.trim() : '';
+                const p = document.createElement('p');
+                p.textContent = `📎 ${name}${size ? '（' + size + '）' : ''}`;
+                if (item.parentNode) item.parentNode.replaceChild(p, item);
+            });
             clone.querySelectorAll('button, svg, [class*="answerToolsContent"], [class*="leftArea"], [class*="rightArea"], [class*="copy"]').forEach(n => n.remove());
             // 清理代码块头部
             clone.querySelectorAll('[class*="code-toolbar"]').forEach(h => h.remove());
@@ -911,52 +958,51 @@ const PLATFORMS = {
         },
         /** 获取对话轮次节点 */
         getRoundNodes: () => {
-            // 千问的对话结构：通过 tongyi-markdown 和 bubble 类来区分 AI/用户
-            const allNodes = document.querySelectorAll('[class*="content-"]:not([class*="answerTools"]):not([class*="leftArea"])');
+            // 新版千问：以 .chat-answers-card-wrap（AI 回答卡片）为锚点识别 AI 回复
             const rounds = [];
-            let currentUser = null;
-            // 更通用的方法：查找所有直接包含用户气泡或AI markdown的节点
-            const userBubbles = document.querySelectorAll('[class*="bubble"]:not(.tongyi-markdown)');
-            const aiMarkdowns = document.querySelectorAll('.tongyi-markdown');
-            // 按照 DOM 顺序配对
-            const allItems = [];
-            userBubbles.forEach(b => {
-                if (!b.closest('.tongyi-markdown')) allItems.push({ type: 'user', node: b });
-            });
-            aiMarkdowns.forEach(m => allItems.push({ type: 'ai', node: m }));
-            // 按 DOM 位置排序
-            allItems.sort((a, b) => {
-                const pos = a.node.compareDocumentPosition(b.node);
-                return pos & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
-            });
-            allItems.forEach(item => {
-                if (item.type === 'user') {
-                    currentUser = item.node;
-                } else if (item.type === 'ai' && currentUser) {
-                    rounds.push({ userNode: currentUser, aiNode: item.node, anchorNode: item.node });
-                    currentUser = null;
-                }
+            document.querySelectorAll('.chat-answers-card-wrap').forEach(card => {
+                rounds.push({ userNode: null, aiNode: card, anchorNode: card });
             });
             return rounds;
         },
         /** 提取用户消息内容 */
         getUserContentNode: (node) => node,
         /** 提取 AI 回复内容 */
-        getAIContentNode: (node) => node
+        getAIContentNode: (node) => node.querySelector('.qk-markdown') || node.querySelector('.tongyi-markdown') || node
     },
     minimax: {
         name: 'Minimax',
         match: () => window.location.hostname.includes('agent.minimaxi.com'),
-        /** 获取聊天标题 */
-        getChatTitle: () => document.title.replace(/ - MiniMax.*$/, '').trim(),
+        /** 获取聊天标题：优先从对话顶栏取会话主题，回退 document.title */
+        getChatTitle: () => {
+            const topbar = document.querySelector('[data-testid="chat-topbar-root"]');
+            if (topbar) {
+                const span = topbar.querySelector('.text-body-strong') || topbar.querySelector('span.truncate') || topbar;
+                // 翻译插件（沉浸式翻译/Cici 等）会注入译文导致文本重复：优先取原文节点，再兜底去重
+                const origin = span.querySelector('[class*="translate_origin"], [class*="origin_node"]');
+                let t = ((origin ? origin.textContent : span.textContent) || '').trim().replace(/\s+/g, ' ');
+                const half = Math.floor(t.length / 2);
+                if (t.length > 1 && t.length % 2 === 0 && t.slice(0, half) === t.slice(half)) t = t.slice(0, half);
+                if (t) return t;
+            }
+            const dt = document.title.replace(/\s*[-|：:].*$/, '').replace(/MiniMax\s*Agent.*/i, '').trim();
+            return /^MiniMax/i.test(dt) ? '' : dt;
+        },
         /** 查找 AI 回复中的操作区可靠锚点 */
         getCopyButtons: () => {
+            // 横向操作栏为 [data-testid="message-actions"](.flex.h-8)；锚点用其中的“复制按钮包裹”，
+            // 使注入的按钮作为该横向行的兄弟节点排列，避免落进 display:block 的复制按钮包裹里竖排
             return Array.from(document.querySelectorAll('[data-msg-id]'))
-                .map(msg => msg.querySelector('.absolute.bottom-\\[0px\\] div[class*="cursor-pointer"]') || msg.querySelector('.message.received [class*="cursor-pointer"]'))
+                .filter(msg => msg.querySelector('.matrix-markdown'))
+                .map(msg => {
+                    const bar = msg.querySelector('[data-testid="message-actions"]') || msg.querySelector('.flex.h-8');
+                    if (!bar) return null;
+                    return bar.querySelector('[data-testid="message-copy-button"]') || bar.firstElementChild;
+                })
                 .filter(Boolean);
         },
         /** 操作栏是消息底部的操作区域 */
-        getActionBar: (btn) => btn.closest('.absolute') || btn.closest('[data-msg-id]') || btn.parentElement,
+        getActionBar: (btn) => btn.closest('[data-testid="message-actions"]') || btn.closest('.flex.h-8') || btn.parentElement,
         /** 检查是否已注入 */
         hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="minimax-to-obsidian-btn"]'),
         /** 注入单条导出 + 全量导出按钮 */
@@ -1017,13 +1063,12 @@ const PLATFORMS = {
             const rounds = [];
             let currentUser = null;
             allMsgs.forEach(msg => {
-                const isSent = msg.querySelector('.message.sent');
-                const isReceived = msg.querySelector('.message.received .matrix-markdown');
-                if (isSent) {
-                    currentUser = msg;
-                } else if (isReceived && currentUser) {
+                const isAI = !!msg.querySelector('.matrix-markdown');
+                if (isAI) {
                     rounds.push({ userNode: currentUser, aiNode: msg, anchorNode: msg });
                     currentUser = null;
+                } else {
+                    currentUser = msg;
                 }
             });
             return rounds;
@@ -1051,10 +1096,10 @@ function getCurrentPlatform() {
  */
 function getMessageContainer(contentEl, actionBar) {
     if (contentEl) {
-        const msgContainer = contentEl.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"], article, .message, [class*="message-wrap"]') || contentEl.parentElement;
+        const msgContainer = contentEl.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"], article, .message, [class*="message-wrap"], .chat-answers-card-wrap, [data-msg-id], .ds-message, .segment-content') || contentEl.parentElement;
         if (msgContainer) return msgContainer;
     }
-    return actionBar ? (actionBar.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"], article, .message') || actionBar.parentElement || actionBar) : null;
+    return actionBar ? (actionBar.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"], article, .message, [class*="message-wrap"], .chat-answers-card-wrap, [data-msg-id], .ds-message, .segment-content') || actionBar.parentElement || actionBar) : null;
 }
 
 /** 核心逻辑：初始化注入按钮 */
@@ -1162,15 +1207,22 @@ async function handleExtractAll(actionType) {
     let overlayTakenOver = false;
     try {
         showExtractionProgress(actionType);
+        const settings = await getSettings();
+        // 未授权 Vault 文件夹时给出一次性授权引导（不打断当前保存）
+        if (!settings.vaultFolderName) {
+            showProgressHint(chrome.i18n.getMessage('authHintUnauthorized') || '提示：授权 Vault 文件夹后，长对话可自动保存，无需弹窗');
+        }
 
         // 1. 自动滚动加载历史（各平台滚动容器选择器）
-        const scrollContainer = document.querySelector('main [role="log"]') || document.querySelector('[class*="chat-scroll-container"]') || document.querySelector('.ds-scroll-area-content') || document.querySelector('[class*="scroll-container"]') || document.querySelector('[class*="chat-list"]') || window;
+        const scrollContainer = document.querySelector('main [role="log"]') || document.querySelector('[class*="chat-scroll-container"]') || document.querySelector('.ds-scroll-area-content') || document.querySelector('[class*="v_list_scroller"]') || document.querySelector('[class*="scroll-container"]') || document.querySelector('[class*="chat-list"]') || document.querySelector('.flow-scrollbar') || window;
         let lastH = 0, noChange = 0;
         for (let i = 0; i < 30; i++) {
             if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
-            const progressVal = Math.round((i/30)*100);
-            chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: `${progressVal}%` });
-            updateExtractionProgress(progressVal);
+            // 加载阶段占 0-70%：总加载量未知，按迭代次数渐近推进，并展示真实的已加载轮次
+            const loadedRounds = platform.getRoundNodes ? platform.getRoundNodes().length : 0;
+            const loadProgress = Math.round(70 * (1 - Math.pow(0.82, i + 1)));
+            chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: `${loadProgress}%` });
+            updateExtractionProgress(loadProgress, loadedRounds > 0 ? (chrome.i18n.getMessage('statusLoadingRounds', [String(loadedRounds)]) || `已加载 ${loadedRounds} 段历史对话...`) : undefined);
 
             if (scrollContainer === window) window.scrollTo(0, 0); else scrollContainer.scrollTop = 0;
             await new Promise(r => setTimeout(r, 1500));
@@ -1181,13 +1233,33 @@ async function handleExtractAll(actionType) {
         }
         
         if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
-        chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: '100%' });
-        updateExtractionProgress(100, chrome.i18n.getMessage('statusProcessing') || '正在解析对话内容...');
+        chrome.runtime.sendMessage({ action: 'EXTRACT_PROGRESS', progress: '70%' });
+        updateExtractionProgress(70, chrome.i18n.getMessage('statusProcessing') || '正在解析对话内容...');
 
         // 2. 提取对话节点
-        const selectors = { 'Gemini': 'user-query, model-response, [data-message-author-role="user"], [data-message-author-role="model"], [data-message-author-role="assistant"], article[data-author]', 'DeepSeek': '.ds-message', 'Kimi': '.segment-content', 'Doubao': '[data-testid="union_message"]', 'Qianwen': '[class*="bubble"], .tongyi-markdown', 'Minimax': '[data-msg-id]' };
+        const selectors = { 'Gemini': 'user-query, model-response, [data-message-author-role="user"], [data-message-author-role="model"], [data-message-author-role="assistant"], article[data-author]', 'DeepSeek': '.ds-message', 'Kimi': '.segment-content', 'Doubao': '.v_list_row', 'Qianwen': '[class*="message-select-wrapper-question"], [class*="message-select-wrapper-answer"]', 'Minimax': '[data-msg-id]' };
         const selector = selectors[platform.name] || '.ds-markdown, .markdown, [id*="model-response-message-content"]';
-        let nodes = Array.from(document.querySelectorAll(selector));
+        let nodes;
+        if (platform.name === 'Doubao') {
+            // 豆包为虚拟列表：自顶向下滚动，边滚边按内容签名去重收集节点克隆，避免只拿到当前视口内的消息
+            const sc = (scrollContainer === window) ? document.scrollingElement : scrollContainer;
+            const seen = new Map();
+            const sig = el => (el.innerText || '').trim().slice(0, 120) + '|' + (el.innerText || '').trim().length;
+            if (scrollContainer === window) window.scrollTo(0, 0); else sc.scrollTop = 0;
+            await new Promise(r => setTimeout(r, 600));
+            let prevTop = -1;
+            for (let g = 0; g < 300 && !isExtractingCancelled; g++) {
+                document.querySelectorAll(selector).forEach(el => { const t = (el.innerText || '').trim(); if (!t) return; const k = sig(el); if (!seen.has(k)) seen.set(k, el.cloneNode(true)); });
+                const top = sc.scrollTop;
+                if (top === prevTop && g > 0) break;
+                prevTop = top;
+                sc.scrollTop = top + Math.max(300, Math.floor(sc.clientHeight * 0.8));
+                await new Promise(r => setTimeout(r, 350));
+            }
+            nodes = Array.from(seen.values());
+        } else {
+            nodes = Array.from(document.querySelectorAll(selector));
+        }
         if (nodes.length === 0) nodes = Array.from(document.querySelectorAll('.ds-markdown, .markdown, [id*="model-response-message-content"]'));
         
         if (nodes.length === 0) { 
@@ -1198,18 +1270,31 @@ async function handleExtractAll(actionType) {
 
         if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
 
-        // 3. 转换并合并
+        // 3. 转换并合并（解析阶段进度占 70-90%）
         let fullMd = '', round = 0;
-        nodes.forEach(node => {
-            const contentNode = node.querySelector('.ds-markdown, .markdown, .markdown-container, .flow-markdown-body, .tongyi-markdown, .matrix-markdown, [id*="model-response-message-content"], message-content, response-element, .user-query-content, .user-content, [data-testid="message_text_content"], .message-content') || node;
-            const isUser = node.tagName.toLowerCase() === 'user-query' || node.getAttribute('data-message-author-role') === 'user' || node.getAttribute('data-author') === 'user' || (platform.name === 'DeepSeek' && node.classList.contains('ds-message') && !node.querySelector('.ds-markdown')) || node.querySelector('.user-content') !== null || node.querySelector('[data-testid="send_message"]') !== null || node.querySelector('.message.sent') !== null || (node.matches('[class*="bubble"]') && !node.classList.contains('tongyi-markdown')) || node.closest('[class*="user"], [class*="human"], [data-testid*="user"]') !== null || node.querySelector('[class*="user"], [data-testid*="user"]') !== null;
+        const totalNodes = nodes.length;
+        for (let idx = 0; idx < totalNodes; idx++) {
+            const node = nodes[idx];
+            // 解析进度：每处理若干节点更新一次，并周期性让出主线程，避免长对话解析时界面卡顿
+            if (idx % 3 === 0 || idx === totalNodes - 1) {
+                const parseProgress = 70 + Math.round(20 * ((idx + 1) / totalNodes));
+                updateExtractionProgress(parseProgress, chrome.i18n.getMessage('statusParsing', [`${idx + 1}/${totalNodes}`]) || `正在整理对话内容 ${idx + 1}/${totalNodes}...`);
+                await new Promise(r => setTimeout(r, 0));
+            }
+            if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
+            // 按优先级逐个尝试正文选择器（而非靠文档顺序），确保 DeepSeek 答案优先于思考块、Kimi 取到全部 markdown 块
+            const contentSelectors = ['.ds-assistant-message-main-content', '.qk-markdown', '.chat-question-wrap', '.md-box-root', '.segment-content-box', '.matrix-markdown', '.markdown-container', '.flow-markdown-body', '.tongyi-markdown', '.ds-markdown', '[id*="model-response-message-content"]', 'message-content', 'response-element', '.markdown', '.user-query-content', '.user-content', '[data-testid="message_text_content"]', '.message-content'];
+            let contentNode = null;
+            for (const cs of contentSelectors) { contentNode = node.querySelector(cs); if (contentNode) break; }
+            if (!contentNode) contentNode = node;
+            const isUser = node.tagName.toLowerCase() === 'user-query' || node.getAttribute('data-message-author-role') === 'user' || node.getAttribute('data-author') === 'user' || (platform.name === 'DeepSeek' && node.classList.contains('ds-message') && !node.querySelector('.ds-markdown')) || node.querySelector('.user-content') !== null || node.querySelector('[data-testid="send_message"]') !== null || node.querySelector('.message.sent') !== null || (node.matches('[class*="bubble"]') && !node.classList.contains('tongyi-markdown')) || node.closest('[class*="user"], [class*="human"], [data-testid*="user"]') !== null || node.querySelector('[class*="user"], [data-testid*="user"]') !== null || node.querySelector('[class*="send-msg"]') !== null || node.querySelector('.chat-question-wrap') !== null;
             
             const clone = contentNode.cloneNode(true);
             if (isUser && platform.name === 'Gemini') { clone.querySelectorAll('.aria-label-only, .v-aria-label, [aria-label*="你说"], [aria-label*="You said"]').forEach(el => el.remove()); }
             platform.cleanDOM(clone);
             
             let md = turndownService.turndown(clone.innerHTML);
-            if (!md?.trim()) return;
+            if (!md?.trim()) continue;
 
             // 提取时间戳（仅针对 Gemini 平台）
             let timeStr = '';
@@ -1231,22 +1316,21 @@ async function handleExtractAll(actionType) {
             let h1 = ''; if (isUser) { round++; h1 = `# 第 ${round} 轮对话\n\n`; }
             const h2 = isUser ? `## 我\n\n` : `## ${platform.name}\n\n`;
             fullMd += `${h1}${timeStr}${h2}${md}\n\n---\n\n`;
-        });
+        }
 
         // 4. 执行结果
         if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
-        const settings = await getSettings();
-        // ZK Frontmatter 注入
+        // ZK Frontmatter 注入（settings 已在开头获取）
         fullMd = applyZKFrontmatter(fullMd, settings);
         const preFile = settings.zkEnabled ? generateZKFileName(settings) : await generateFileName(settings);
         
-        updateExtractionProgress(100, '提取完成，正在执行保存...');
+        updateExtractionProgress(90, chrome.i18n.getMessage('statusExtractComplete') || '提取完成，正在保存...');
 
         if (actionType === 'download') {
             await performDownload(fullMd, preFile);
             chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
-            updateExtractionProgress(100, '下载成功！');
-            setTimeout(hideExtractionProgress, 1000);
+            updateExtractionProgress(100, chrome.i18n.getMessage('statusDownloadedTo', [`${preFile}.md`]) || `✓ 已下载：${preFile}.md`);
+            setTimeout(hideExtractionProgress, 2000);
         } else {
             const result = await performSave(fullMd, preFile);
             overlayTakenOver = result.overlayTakenOver;
@@ -1254,15 +1338,11 @@ async function handleExtractAll(actionType) {
                 // 浮窗已被 showLongContentOptionsOverlay 接管为选项面板，不做任何隐藏操作
                 // isExtracting 将在 overlay 的退出路径中重置
                 return;
-            } else if (!settings.vaultFolderName && encodeURIComponent(fullMd).length < OBSIDIAN_URL_MAX_ENCODED) {
-                chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
-                updateExtractionProgress(100, '保存成功！已唤起 Obsidian。');
-                setTimeout(hideExtractionProgress, 1000);
             } else {
-                // 后台直写成功
+                // 已通过协议唤起或后台静默直写完成保存
                 chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' });
-                updateExtractionProgress(100, '保存成功！已唤起 Obsidian。');
-                setTimeout(hideExtractionProgress, 1500);
+                updateExtractionProgress(100, chrome.i18n.getMessage('statusSavedTo', [preFile]) || `✓ 已保存到 Obsidian：${preFile}`);
+                setTimeout(hideExtractionProgress, 2000);
             }
         }
     } catch (err) {
@@ -1471,9 +1551,9 @@ function showLongContentOptionsOverlay(content, fileName, settings) {
     desc.style.cssText = 'max-width: 300px !important; line-height: 1.6 !important; margin-top: 4px !important;';
     const hasFolder = !!settings.vaultFolderName;
     if (hasFolder) {
-        desc.textContent = `由于对话内容过长，需重新激活 Obsidian 写入目录 [${settings.vaultFolderName}] 的授权。`;
+        desc.textContent = `对话较长，点一次即可重新激活文件夹 [${settings.vaultFolderName}] 的授权并保存，之后同一浏览器会话无需再确认。`;
     } else {
-        desc.textContent = '由于对话过长超出限制，建议在插件中授权 Obsidian 的库文件夹以一键保存。';
+        desc.textContent = '对话较长，授权一次 Obsidian 库文件夹即可保存；授权后以后的长对话都会自动保存、无需再弹窗。';
     }
     header.appendChild(desc);
     card.appendChild(header);
@@ -1484,7 +1564,7 @@ function showLongContentOptionsOverlay(content, fileName, settings) {
 
     const authBtn = document.createElement('button');
     authBtn.className = 'aichat2doc-btn-primary';
-    authBtn.textContent = hasFolder ? '激活文件夹权限并保存' : '授权 Obsidian 文件夹并保存';
+    authBtn.textContent = hasFolder ? '一键激活授权并保存' : '授权文件夹并保存';
     authBtn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();

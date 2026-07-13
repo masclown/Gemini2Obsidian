@@ -2,7 +2,7 @@
  * @fileoverview 后台脚本 - 处理静默下载、协议跳转与长内容暂存
  * 利用 chrome.downloads API 绕过页面端的用户激活限制
  * 利用 chrome.storage.session 暂存全量对话提取结果
- * @version 0.0.24
+ * @version 0.0.26
  */
 
 // 存储当前处于激活状态的授权小窗口信息，映射关系为 windowId -> sourceTabId
@@ -259,16 +259,12 @@ async function handleStoreExportContent(message, sender, sendResponse) {
     console.warn('Background FSSA: 静默直写尝试中出错，将退回到弹窗流程', err);
   }
 
-  // 2. 静默直写失败，转入原来的暂存弹窗流程
+  // 2. 静默直写失败，转入暂存流程
+  // 不再自动 openPopup：由触发方各自负责后续 UI（页面按钮→网页决策面板；popup 按钮→popup 内授权卡片），
+  // 避免与网页决策面板同时弹出造成困惑。
   chrome.storage.session.set({
     pendingExport: { content, fileName, vaultName }
   }, () => {
-    // 尝试自动弹出扩展悬浮窗，进一步简化大长篇的直写流程
-    if (chrome.action && typeof chrome.action.openPopup === 'function') {
-      chrome.action.openPopup().catch(() => {
-        // 忽略某些无用户手势限制下的静默报错
-      });
-    }
     // 转发给 popup（如已打开），通知长内容已就绪
     chrome.runtime.sendMessage({
       action: 'EXTRACT_FINISHED_LONG',

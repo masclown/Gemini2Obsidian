@@ -1,7 +1,7 @@
 /**
  * @fileoverview 弹出设置界面逻辑 - 加载/保存用户设置（含文件名自定义、FSSA 直写 Vault）
  * 支持 i18n 国际化，自动跟随浏览器语言
- * @version 0.0.24
+ * @version 0.0.26
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox

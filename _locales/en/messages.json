@@ -161,6 +161,48 @@
   "statusProcessing": {
     "message": "Processing conversation..."
   },
+  "statusLoadingRounds": {
+    "message": "Loaded $COUNT$ conversation turns...",
+    "placeholders": {
+      "COUNT": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "statusParsing": {
+    "message": "Formatting conversation $PROGRESS$...",
+    "placeholders": {
+      "PROGRESS": {
+        "content": "$1",
+        "example": "5/12"
+      }
+    }
+  },
+  "statusExtractComplete": {
+    "message": "Extraction complete, saving..."
+  },
+  "statusSavedTo": {
+    "message": "✓ Saved to Obsidian: $NAME$",
+    "placeholders": {
+      "NAME": {
+        "content": "$1",
+        "example": "202603-ChatLog"
+      }
+    }
+  },
+  "statusDownloadedTo": {
+    "message": "✓ Downloaded: $NAME$",
+    "placeholders": {
+      "NAME": {
+        "content": "$1",
+        "example": "202603-ChatLog.md"
+      }
+    }
+  },
+  "authHintUnauthorized": {
+    "message": "Tip: Authorize a Vault folder in settings to auto-save long chats"
+  },
   "noChatFound": {
     "message": "No conversation content found to save."
   },
@@ -168,7 +210,7 @@
     "message": "Vault Folder (Optional)"
   },
   "vaultFolderHint": {
-    "message": "Select Obsidian Vault folder to enable direct file writing for long conversations"
+    "message": "Authorize your Obsidian Vault folder once, then long conversations save automatically without extra prompts"
   },
   "vaultRelativePathLabel": {
     "message": "Relative Path within Vault (Optional)"

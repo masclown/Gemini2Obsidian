@@ -5,7 +5,7 @@
  * @license GPL-3.0
  * @copyright 2026 unibox
  *
- * AIchat2doc - AI对话导出为Obsidian笔记
+ * Gourd - AI对话导出为Obsidian笔记
  * Copyright (C) 2026 masclown
  */
 
@@ -436,6 +436,56 @@ body {
   background: #7c3aed;
 }
 
+/* ========== 平台 Tab 切换 ========== */
+.platform-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.platform-tab {
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(124, 58, 237, 0.25);
+  border-radius: 16px;
+  color: #a5a0c0;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.platform-tab:hover {
+  background: rgba(124, 58, 237, 0.15);
+  border-color: #7c3aed;
+  color: #e8e0ff;
+}
+
+.platform-tab.active {
+  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+  border-color: #7c3aed;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.35);
+}
+
+/* ========== 按钮设置面板 ========== */
+.button-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(124, 58, 237, 0.18);
+  border-radius: 10px;
+}
+
+.button-settings-panel .setting-group {
+  gap: 0;
+}
+
 /* ========== 子设置项样式 ========== */
 .sub-setting {
   padding-left: 20px;
@@ -540,7 +590,7 @@ body {
     transparent
   );
   background-size: 12px 12px;
-  animation: aichat2doc-bar-stripes 1s linear infinite;
+  animation: gourd-bar-stripes 1s linear infinite;
 }
 
 /* ========== Tab 授权专用模式样式 ========== */
@@ -579,7 +629,7 @@ body.tab-auth-mode #tabAuthCard {
   width: 100% !important;
   max-width: 400px !important;
   box-sizing: border-box !important;
-  animation: aichat2doc-zoom-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  animation: gourd-zoom-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .tab-auth-header {

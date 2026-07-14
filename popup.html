@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title data-i18n="settingsTitle">AIchat2doc 设置</title>
+  <title data-i18n="settingsTitle">Gourd 设置</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
       <svg class="header-icon" viewBox="0 0 24 24" width="20" height="20">
         <path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1115.6 12 3.61 3.61 0 0112 15.6z" fill="currentColor"/>
       </svg>
-      <h1 data-i18n="settingsTitle">AIchat2doc 设置</h1>
+      <h1 data-i18n="settingsTitle">Gourd 设置</h1>
     </div>
 
     <!-- ===== 功能操作区 ===== -->
@@ -167,6 +167,74 @@
       <p class="setting-hint" data-i18n="showRoundButtonsHint">在每条 AI 回复的操作栏中显示"保存全量对话"和"下载全量对话"按钮</p>
     </div>
 
+    <div class="setting-group">
+      <label class="toggle-label" for="aiOrganizeEnabled">
+        <span class="toggle-text" data-i18n="aiOrganizeEnabledLabel">在操作栏显示 AI 整理按钮</span>
+        <input type="checkbox" id="aiOrganizeEnabled" class="toggle-input" checked>
+        <span class="toggle-slider"></span>
+      </label>
+      <p class="setting-hint" data-i18n="aiOrganizeEnabledHint">在每条 AI 回复的操作栏中显示 AI 整理按钮（需 Chrome/Edge 内置 AI 支持）</p>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <!-- ===== 按钮显示设置 ===== -->
+    <div class="section-title">
+      <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
+        <path d="M2 2v12h12V2H2zm1 1h10v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z" fill="currentColor"/>
+      </svg>
+      <span data-i18n="buttonVisibilitySection">按钮显示设置</span>
+    </div>
+    <p class="setting-hint" data-i18n="buttonVisibilityHint">点击平台标签可单独配置该平台的按钮显示</p>
+
+    <div class="platform-tabs" id="platformTabs">
+      <button type="button" class="platform-tab active" data-platform="all" data-i18n="buttonVisibilityAllTab">全部平台</button>
+      <button type="button" class="platform-tab" data-platform="gemini">Gemini</button>
+      <button type="button" class="platform-tab" data-platform="deepseek">DeepSeek</button>
+      <button type="button" class="platform-tab" data-platform="kimi">Kimi</button>
+      <button type="button" class="platform-tab" data-platform="doubao">Doubao</button>
+      <button type="button" class="platform-tab" data-platform="qianwen">Qianwen</button>
+      <button type="button" class="platform-tab" data-platform="minimax">Minimax</button>
+    </div>
+
+    <div id="buttonSettingsPanel" class="button-settings-panel">
+      <div class="setting-group">
+        <label class="toggle-label" for="bv_saveObsidian">
+          <span class="toggle-text" data-i18n="btnSaveObsidian">保存到Obsidian</span>
+          <input type="checkbox" id="bv_saveObsidian" class="toggle-input" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="setting-group">
+        <label class="toggle-label" for="bv_downloadMd">
+          <span class="toggle-text" data-i18n="btnDownloadMd">下载为Markdown</span>
+          <input type="checkbox" id="bv_downloadMd" class="toggle-input" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="setting-group">
+        <label class="toggle-label" for="bv_saveAll">
+          <span class="toggle-text" data-i18n="btnSaveAll">保存全量对话</span>
+          <input type="checkbox" id="bv_saveAll" class="toggle-input" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="setting-group">
+        <label class="toggle-label" for="bv_downloadAll">
+          <span class="toggle-text" data-i18n="btnDownloadAll">下载全量对话</span>
+          <input type="checkbox" id="bv_downloadAll" class="toggle-input" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="setting-group">
+        <label class="toggle-label" for="bv_aiOrganize">
+          <span class="toggle-text" data-i18n="btnAiOrganize">AI整理</span>
+          <input type="checkbox" id="bv_aiOrganize" class="toggle-input" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+
     <div class="section-divider"></div>
 
     <!-- ===== ZK 笔记元索引设置 ===== -->
@@ -261,7 +329,7 @@
     </div>
 
     <div class="popup-footer">
-      <span class="version-info">v0.0.26</span>
+      <span class="version-info">v0.2.2</span>
     </div>
   </div>
 

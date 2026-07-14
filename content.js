@@ -1,11 +1,11 @@
 /**
  * @fileoverview 主模块 - 适配多平台
- * @version 0.0.26
+ * @version 0.2.2
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
  * 
- * AIchat2doc - AI对话导出为Obsidian笔记
+ * Gourd - AI对话导出为Obsidian笔记
  */
 
 /**
@@ -34,22 +34,22 @@ function showExtractionProgress(type) {
     isExtractingCancelled = false;
 
     progressOverlayEl = document.createElement('div');
-    progressOverlayEl.className = 'aichat2doc-progress-overlay';
+    progressOverlayEl.className = 'gourd-progress-overlay';
 
     const card = document.createElement('div');
-    card.className = 'aichat2doc-progress-card';
+    card.className = 'gourd-progress-card';
 
     const header = document.createElement('div');
-    header.className = 'aichat2doc-progress-header';
+    header.className = 'gourd-progress-header';
 
     const percent = document.createElement('div');
-    percent.className = 'aichat2doc-progress-percent';
-    percent.id = 'aichat2doc-percent-num';
+    percent.className = 'gourd-progress-percent';
+    percent.id = 'gourd-percent-num';
     percent.textContent = '0%';
 
     const text = document.createElement('div');
-    text.className = 'aichat2doc-progress-text';
-    text.id = 'aichat2doc-progress-status-text';
+    text.className = 'gourd-progress-text';
+    text.id = 'gourd-progress-status-text';
     const initMsg = chrome.i18n.getMessage('statusLoading', ['0%']) || '正在加载历史对话 0%...';
     text.textContent = initMsg;
 
@@ -57,17 +57,17 @@ function showExtractionProgress(type) {
     header.appendChild(text);
 
     const track = document.createElement('div');
-    track.className = 'aichat2doc-progress-bar-track';
+    track.className = 'gourd-progress-bar-track';
 
     const bar = document.createElement('div');
-    bar.className = 'aichat2doc-progress-bar';
-    bar.id = 'aichat2doc-progress-bar-fill';
+    bar.className = 'gourd-progress-bar';
+    bar.id = 'gourd-progress-bar-fill';
     bar.style.width = '0%';
 
     track.appendChild(bar);
 
     const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'aichat2doc-progress-cancel-btn';
+    cancelBtn.className = 'gourd-progress-cancel-btn';
     cancelBtn.textContent = '取消';
     cancelBtn.onclick = (e) => {
         e.preventDefault();
@@ -78,8 +78,8 @@ function showExtractionProgress(type) {
     };
 
     const hint = document.createElement('div');
-    hint.className = 'aichat2doc-progress-hint';
-    hint.id = 'aichat2doc-progress-hint';
+    hint.className = 'gourd-progress-hint';
+    hint.id = 'gourd-progress-hint';
     hint.style.cssText = 'display: none !important; margin-top: 10px !important; font-size: 12px !important; line-height: 1.5 !important; opacity: 0.72 !important; max-width: 300px !important; text-align: center !important;';
 
     card.appendChild(header);
@@ -99,9 +99,9 @@ function showExtractionProgress(type) {
 function updateExtractionProgress(progress, statusText) {
     if (!progressOverlayEl) return;
 
-    const percentEl = document.getElementById('aichat2doc-percent-num');
-    const barEl = document.getElementById('aichat2doc-progress-bar-fill');
-    const textEl = document.getElementById('aichat2doc-progress-status-text');
+    const percentEl = document.getElementById('gourd-percent-num');
+    const barEl = document.getElementById('gourd-progress-bar-fill');
+    const textEl = document.getElementById('gourd-progress-status-text');
 
     const roundedProgress = Math.min(100, Math.max(0, Math.round(progress)));
 
@@ -138,7 +138,7 @@ function hideExtractionProgress() {
  * @param {string} text - 提示文本
  */
 function showProgressHint(text) {
-    const hintEl = document.getElementById('aichat2doc-progress-hint');
+    const hintEl = document.getElementById('gourd-progress-hint');
     if (hintEl) {
         hintEl.textContent = text;
         hintEl.style.setProperty('display', 'block', 'important');
@@ -157,12 +157,25 @@ const DEFAULT_SETTINGS = {
     customSource: '',
     fileNameTemplate: '{YYYY}{MM}{DD}{HH}{mm}-{source}' + chrome.i18n.getMessage('chatLog'),
     showRoundButtons: true,  // 是否在操作栏显示全量导出按钮
+    aiOrganizeEnabled: true, // 是否在操作栏显示 AI 整理按钮
+    // ===== 按钮显示按平台控制（与 popup.js DEFAULT_SETTINGS 保持同步）=====
+    buttonVisibility: {
+        gemini:    { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+        deepseek:  { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+        kimi:      { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+        doubao:    { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+        qianwen:   { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+        minimax:   { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true }
+    },
     // ===== ZK 笔记元索引设置（与 popup.js DEFAULT_SETTINGS 保持同步）=====
     zkEnabled: false,
     zkAuthor: 'Watchin',
     zkRelativePath: 'ZK卡片',
     zkNoteType: 'note'
 };
+
+/** 按钮可见性字段定义（与 popup.js 保持同步） */
+const BV_FIELDS = ['saveObsidian', 'downloadMd', 'saveAll', 'downloadAll', 'aiOrganize'];
 
 /** 工具函数：获取设置 */
 function getSettings() {
@@ -393,7 +406,7 @@ const PLATFORMS = {
             const container = actionBar.closest('model-response, [data-message-author-role="model"], [data-message-author-role="assistant"]') || actionBar;
             return !!container.querySelector('[data-test-id="gemini-to-obsidian-btn"]');
         },
-        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
+        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler, aiOrganizeHandler) => {
             const createBtn = (originalBtn, title, svgPath, id, handler, extraClass) => {
                 const btn = originalBtn.cloneNode(true);
                 btn.removeAttribute('id');
@@ -436,8 +449,10 @@ const PLATFORMS = {
 
             const obBtn = createBtn(copyBtn, chrome.i18n.getMessage('saveToObsidian') || 'Save to Obsidian', pathObsidian, 'gemini-to-obsidian-btn', () => saveHandler(actionBar));
             const dlBtn = createBtn(copyBtn, chrome.i18n.getMessage('downloadAsMd') || 'Download MD', pathDownload, 'gemini-download-md-btn', () => downloadHandler(actionBar));
-            const obAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', pathAllObsidian, 'gemini-save-all-btn', saveAllHandler, 'aichat2doc-full-export');
-            const dlAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', pathAllDownload, 'gemini-download-all-btn', downloadAllHandler, 'aichat2doc-full-export');
+            const obAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', pathAllObsidian, 'gemini-save-all-btn', saveAllHandler, 'gourd-full-export');
+            const dlAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', pathAllDownload, 'gemini-download-all-btn', downloadAllHandler, 'gourd-full-export');
+            const pathAiOrganize = "M8 1.5 l1.8 4.7 4.7 1.8 -4.7 1.8 -1.8 4.7 -1.8 -4.7 -4.7 -1.8 4.7 -1.8 z";
+            const aiBtn = createBtn(copyBtn, chrome.i18n.getMessage('aiOrganize') || 'AI整理', pathAiOrganize, 'gemini-ai-organize-btn', aiOrganizeHandler, 'gourd-ai-organize');
             
             // 直接将按钮插入到复制按钮后面，不再使用 wrapper 容器以减少布局干扰
             const outmostBtn = copyBtn.closest('copy-button') || copyBtn;
@@ -445,6 +460,13 @@ const PLATFORMS = {
             outmostBtn.insertAdjacentElement('afterend', dlAllBtn);
             outmostBtn.insertAdjacentElement('afterend', obBtn);
             outmostBtn.insertAdjacentElement('afterend', dlBtn);
+            outmostBtn.insertAdjacentElement('afterend', aiBtn);
+
+            // 为按钮添加可见性控制所需的 class（Gemini）
+            obBtn.classList.add('gourd-save-obsidian');
+            dlBtn.classList.add('gourd-download-md');
+            obAllBtn.classList.add('gourd-save-all');
+            dlAllBtn.classList.add('gourd-download-all');
 
             // 确保操作栏容器链的可见性（防御性编程，覆盖 Gemini 默认隐藏行为）
             let parent = outmostBtn.parentElement;
@@ -590,7 +612,7 @@ const PLATFORMS = {
         }),
         getActionBar: (btn) => btn.parentElement,
         hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="ai-to-obsidian-btn"]'),
-        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
+        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler, aiOrganizeHandler) => {
             const createBtn = (originalBtn, title, svgPath, id, handler, extraClass) => {
                 const btn = originalBtn.cloneNode(true); btn.removeAttribute('id'); btn.setAttribute('data-test-id', id); btn.title = title; btn.setAttribute('aria-label', title);
                 if (extraClass) btn.classList.add(extraClass);
@@ -602,12 +624,19 @@ const PLATFORMS = {
             const obBtn = createBtn(copyBtn, chrome.i18n.getMessage('saveToObsidian'), "M2 2v12h10V2H2zm1 1h8v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z", 'ai-to-obsidian-btn', () => saveHandler(actionBar));
             const dlBtn = createBtn(copyBtn, chrome.i18n.getMessage('downloadAsMd'), "M8 12l-4-4h2.5V3h3v5H12L8 12zM3 13v2h10v-2H3z", 'ai-download-md-btn', () => downloadHandler(actionBar));
             // 全量导出按钮（受 showRoundButtons 设置控制）
-            const obAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', "M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z", 'ai-save-all-btn', saveAllHandler, 'aichat2doc-full-export');
-            const dlAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', "M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z", 'ai-download-all-btn', downloadAllHandler, 'aichat2doc-full-export');
+            const obAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', "M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z", 'ai-save-all-btn', saveAllHandler, 'gourd-full-export');
+            const dlAllBtn = createBtn(copyBtn, chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', "M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z", 'ai-download-all-btn', downloadAllHandler, 'gourd-full-export');
+            const aiBtn = createBtn(copyBtn, chrome.i18n.getMessage('aiOrganize') || 'AI整理', "M8 1.5 l1.8 4.7 4.7 1.8 -4.7 1.8 -1.8 4.7 -1.8 -4.7 -4.7 -1.8 4.7 -1.8 z", 'deepseek-ai-organize-btn', aiOrganizeHandler, 'gourd-ai-organize');
             copyBtn.insertAdjacentElement('afterend', obAllBtn);
             copyBtn.insertAdjacentElement('afterend', dlAllBtn);
             copyBtn.insertAdjacentElement('afterend', obBtn);
             copyBtn.insertAdjacentElement('afterend', dlBtn);
+            copyBtn.insertAdjacentElement('afterend', aiBtn);
+            // 为按钮添加可见性控制所需的 class（DeepSeek/Kimi/Doubao/Qianwen/Minimax）
+            obBtn.classList.add('gourd-save-obsidian');
+            dlBtn.classList.add('gourd-download-md');
+            obAllBtn.classList.add('gourd-save-all');
+            dlAllBtn.classList.add('gourd-download-all');
         },
         getContentNode: (actionBar) => {
             // 新版 DeepSeek 将"思考过程/搜索UI"与答案分离；答案主体为 .ds-assistant-message-main-content
@@ -675,7 +704,7 @@ const PLATFORMS = {
         /** 检查操作栏中是否已注入导出按钮 */
         hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="kimi-to-obsidian-btn"]'),
         /** 注入单条导出 + 全量导出按钮到 Kimi 操作栏 */
-        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
+        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler, aiOrganizeHandler) => {
             /**
              * 创建一个与 Kimi 原生 icon-button 形态一致的按钮
              * @param {string} title - 按钮 tooltip
@@ -699,13 +728,20 @@ const PLATFORMS = {
             const obBtn = createBtn(chrome.i18n.getMessage('saveToObsidian'), 'M2 2v12h10V2H2zm1 1h8v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z', 'kimi-to-obsidian-btn', () => saveHandler(actionBar));
             const dlBtn = createBtn(chrome.i18n.getMessage('downloadAsMd'), 'M8 12l-4-4h2.5V3h3v5H12L8 12zM3 13v2h10v-2H3z', 'kimi-download-md-btn', () => downloadHandler(actionBar));
             // 全量导出按钮
-            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'kimi-save-all-btn', saveAllHandler, 'aichat2doc-full-export');
-            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'kimi-download-all-btn', downloadAllHandler, 'aichat2doc-full-export');
+            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'kimi-save-all-btn', saveAllHandler, 'gourd-full-export');
+            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'kimi-download-all-btn', downloadAllHandler, 'gourd-full-export');
+            const aiBtn = createBtn(chrome.i18n.getMessage('aiOrganize') || 'AI整理', 'M8 1.5 l1.8 4.7 4.7 1.8 -4.7 1.8 -1.8 4.7 -1.8 -4.7 -4.7 -1.8 4.7 -1.8 z', 'kimi-ai-organize-btn', aiOrganizeHandler, 'gourd-ai-organize');
             // 插入到复制按钮后面
             copyBtn.insertAdjacentElement('afterend', obAllBtn);
             copyBtn.insertAdjacentElement('afterend', dlAllBtn);
             copyBtn.insertAdjacentElement('afterend', obBtn);
             copyBtn.insertAdjacentElement('afterend', dlBtn);
+            copyBtn.insertAdjacentElement('afterend', aiBtn);
+            // 为按钮添加可见性控制所需的 class（DeepSeek/Kimi/Doubao/Qianwen/Minimax）
+            obBtn.classList.add('gourd-save-obsidian');
+            dlBtn.classList.add('gourd-download-md');
+            obAllBtn.classList.add('gourd-save-all');
+            dlAllBtn.classList.add('gourd-download-all');
         },
         /** 从操作栏向上回溯找到 AI 回复的 markdown 内容区域 */
         getContentNode: (actionBar) => {
@@ -774,7 +810,7 @@ const PLATFORMS = {
         /** 检查操作栏中是否已注入导出按钮 */
         hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="doubao-to-obsidian-btn"]'),
         /** 注入单条导出 + 全量导出按钮 */
-        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
+        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler, aiOrganizeHandler) => {
             /**
              * 创建一个与豆包原生操作按钮风格一致的按钮
              * @param {string} title - 按钮 tooltip
@@ -799,13 +835,20 @@ const PLATFORMS = {
             const obBtn = createBtn(chrome.i18n.getMessage('saveToObsidian'), 'M2 2v12h10V2H2zm1 1h8v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z', 'doubao-to-obsidian-btn', () => saveHandler(actionBar));
             const dlBtn = createBtn(chrome.i18n.getMessage('downloadAsMd'), 'M8 12l-4-4h2.5V3h3v5H12L8 12zM3 13v2h10v-2H3z', 'doubao-download-md-btn', () => downloadHandler(actionBar));
             // 全量导出按钮
-            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'doubao-save-all-btn', saveAllHandler, 'aichat2doc-full-export');
-            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'doubao-download-all-btn', downloadAllHandler, 'aichat2doc-full-export');
+            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'doubao-save-all-btn', saveAllHandler, 'gourd-full-export');
+            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'doubao-download-all-btn', downloadAllHandler, 'gourd-full-export');
+            const aiBtn = createBtn(chrome.i18n.getMessage('aiOrganize') || 'AI整理', 'M8 1.5 l1.8 4.7 4.7 1.8 -4.7 1.8 -1.8 4.7 -1.8 -4.7 -4.7 -1.8 4.7 -1.8 z', 'doubao-ai-organize-btn', aiOrganizeHandler, 'gourd-ai-organize');
             // 插入到复制按钮后面
             copyBtn.insertAdjacentElement('afterend', obAllBtn);
             copyBtn.insertAdjacentElement('afterend', dlAllBtn);
             copyBtn.insertAdjacentElement('afterend', obBtn);
             copyBtn.insertAdjacentElement('afterend', dlBtn);
+            copyBtn.insertAdjacentElement('afterend', aiBtn);
+            // 为按钮添加可见性控制所需的 class（DeepSeek/Kimi/Doubao/Qianwen/Minimax）
+            obBtn.classList.add('gourd-save-obsidian');
+            dlBtn.classList.add('gourd-download-md');
+            obAllBtn.classList.add('gourd-save-all');
+            dlAllBtn.classList.add('gourd-download-all');
         },
         /** 从操作栏向上查找 AI 回复内容节点 */
         getContentNode: (actionBar) => {
@@ -886,7 +929,7 @@ const PLATFORMS = {
         /** 检查操作栏中是否已注入导出按钮 */
         hasInjected: (actionBar) => (actionBar.closest('.chat-answers-card-wrap') || actionBar).querySelector('[data-test-id="qianwen-to-obsidian-btn"]'),
         /** 注入单条导出 + 全量导出按钮 */
-        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
+        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler, aiOrganizeHandler) => {
             /**
              * 克隆千问原生工具栏图标按钮（div.size-6.cursor-pointer），仅替换其中的 SVG 图标以保持风格一致
              */
@@ -904,13 +947,20 @@ const PLATFORMS = {
             const obBtn = createBtn(chrome.i18n.getMessage('saveToObsidian'), 'M2 2v12h10V2H2zm1 1h8v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z', 'qianwen-to-obsidian-btn', () => saveHandler(actionBar));
             const dlBtn = createBtn(chrome.i18n.getMessage('downloadAsMd'), 'M8 12l-4-4h2.5V3h3v5H12L8 12zM3 13v2h10v-2H3z', 'qianwen-download-md-btn', () => downloadHandler(actionBar));
             // 全量导出按钮
-            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'qianwen-save-all-btn', saveAllHandler, 'aichat2doc-full-export');
-            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'qianwen-download-all-btn', downloadAllHandler, 'aichat2doc-full-export');
+            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'qianwen-save-all-btn', saveAllHandler, 'gourd-full-export');
+            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'qianwen-download-all-btn', downloadAllHandler, 'gourd-full-export');
+            const aiBtn = createBtn(chrome.i18n.getMessage('aiOrganize') || 'AI整理', 'M8 1.5 l1.8 4.7 4.7 1.8 -4.7 1.8 -1.8 4.7 -1.8 -4.7 -4.7 -1.8 4.7 -1.8 z', 'qianwen-ai-organize-btn', aiOrganizeHandler, 'gourd-ai-organize');
             // 插入到工具栏中、复制按钮后面
             copyBtn.insertAdjacentElement('afterend', obAllBtn);
             copyBtn.insertAdjacentElement('afterend', dlAllBtn);
             copyBtn.insertAdjacentElement('afterend', obBtn);
             copyBtn.insertAdjacentElement('afterend', dlBtn);
+            copyBtn.insertAdjacentElement('afterend', aiBtn);
+            // 为按钮添加可见性控制所需的 class（DeepSeek/Kimi/Doubao/Qianwen/Minimax）
+            obBtn.classList.add('gourd-save-obsidian');
+            dlBtn.classList.add('gourd-download-md');
+            obAllBtn.classList.add('gourd-save-all');
+            dlAllBtn.classList.add('gourd-download-all');
         },
         /** 从操作栏向上查找对应的 AI 回复内容区 */
         getContentNode: (actionBar) => {
@@ -1006,7 +1056,7 @@ const PLATFORMS = {
         /** 检查是否已注入 */
         hasInjected: (actionBar) => actionBar.querySelector('[data-test-id="minimax-to-obsidian-btn"]'),
         /** 注入单条导出 + 全量导出按钮 */
-        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler) => {
+        inject: (copyBtn, actionBar, saveHandler, downloadHandler, saveAllHandler, downloadAllHandler, aiOrganizeHandler) => {
             /**
              * 创建一个与 MiniMax 风格一致的操作按钮
              */
@@ -1024,13 +1074,20 @@ const PLATFORMS = {
             const obBtn = createBtn(chrome.i18n.getMessage('saveToObsidian'), 'M2 2v12h10V2H2zm1 1h8v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z', 'minimax-to-obsidian-btn', () => saveHandler(actionBar));
             const dlBtn = createBtn(chrome.i18n.getMessage('downloadAsMd'), 'M8 12l-4-4h2.5V3h3v5H12L8 12zM3 13v2h10v-2H3z', 'minimax-download-md-btn', () => downloadHandler(actionBar));
             // 全量导出按钮
-            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'minimax-save-all-btn', saveAllHandler, 'aichat2doc-full-export');
-            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'minimax-download-all-btn', downloadAllHandler, 'aichat2doc-full-export');
+            const obAllBtn = createBtn(chrome.i18n.getMessage('saveAllToObsidian') || '导出全量对话到Obsidian', 'M1 2v12h4V2H1zm1 1h2v10H2V3zm1 1v1h1V4H3zm0 2v1h1V6H3zm5-4v12h4V2H8zm1 1h2v10H9V3zm1 1v1h1V4h-1zm0 2v1h1V6h-1z', 'minimax-save-all-btn', saveAllHandler, 'gourd-full-export');
+            const dlAllBtn = createBtn(chrome.i18n.getMessage('downloadAllAsMd') || '下载全量对话到markdown', 'M8 10l-4-4h2V1h4v5h2L8 10zM1 11v3h14v-3H1zm1 1h12v1H2v-1z', 'minimax-download-all-btn', downloadAllHandler, 'gourd-full-export');
+            const aiBtn = createBtn(chrome.i18n.getMessage('aiOrganize') || 'AI整理', 'M8 1.5 l1.8 4.7 4.7 1.8 -4.7 1.8 -1.8 4.7 -1.8 -4.7 -4.7 -1.8 4.7 -1.8 z', 'minimax-ai-organize-btn', aiOrganizeHandler, 'gourd-ai-organize');
             // 插入到操作区
             copyBtn.insertAdjacentElement('afterend', obAllBtn);
             copyBtn.insertAdjacentElement('afterend', dlAllBtn);
             copyBtn.insertAdjacentElement('afterend', obBtn);
             copyBtn.insertAdjacentElement('afterend', dlBtn);
+            copyBtn.insertAdjacentElement('afterend', aiBtn);
+            // 为按钮添加可见性控制所需的 class（DeepSeek/Kimi/Doubao/Qianwen/Minimax）
+            obBtn.classList.add('gourd-save-obsidian');
+            dlBtn.classList.add('gourd-download-md');
+            obAllBtn.classList.add('gourd-save-all');
+            dlAllBtn.classList.add('gourd-download-all');
         },
         /** 从操作栏向上查找 AI 回复内容区域 */
         getContentNode: (actionBar) => {
@@ -1089,6 +1146,46 @@ function getCurrentPlatform() {
 }
 
 /**
+ * 获取当前页面所属平台的 key（与 PLATFORMS 对象的 key 一致）
+ * 未匹配任何平台时返回 null
+ * @returns {string|null}
+ */
+function getCurrentPlatformKey() {
+    for (const key in PLATFORMS) {
+        if (PLATFORMS[key].match()) return key;
+    }
+    return null;
+}
+
+/**
+ * 根据 storage 中的 buttonVisibility 计算当前平台的最终按钮配置
+ * 兼容旧字段 showRoundButtons / aiOrganizeEnabled
+ * @param {Object} settings - 从 storage 读取的完整设置
+ * @param {string} platformKey - 当前平台 key
+ * @returns {{saveObsidian:boolean, downloadMd:boolean, saveAll:boolean, downloadAll:boolean, aiOrganize:boolean}}
+ */
+function resolveButtonVisibility(settings, platformKey) {
+    const defaults = DEFAULT_SETTINGS.buttonVisibility[platformKey] || DEFAULT_SETTINGS.buttonVisibility.gemini;
+    let cfg = { ...defaults };
+    const bv = settings && settings.buttonVisibility;
+    if (bv && bv[platformKey] && typeof bv[platformKey] === 'object') {
+        for (const f of BV_FIELDS) {
+            if (typeof bv[platformKey][f] === 'boolean') cfg[f] = bv[platformKey][f];
+        }
+    } else {
+        // 旧配置回退：showRoundButtons 控制 saveAll/downloadAll，aiOrganizeEnabled 控制 aiOrganize
+        if (typeof settings?.showRoundButtons === 'boolean') {
+            cfg.saveAll = settings.showRoundButtons;
+            cfg.downloadAll = settings.showRoundButtons;
+        }
+        if (typeof settings?.aiOrganizeEnabled === 'boolean') {
+            cfg.aiOrganize = settings.aiOrganizeEnabled;
+        }
+    }
+    return cfg;
+}
+
+/**
  * 获取包含当前操作栏和内容的 AI 消息最外层公共容器（全平台保底防重）
  * @param {HTMLElement} contentEl - 内容节点
  * @param {HTMLElement} actionBar - 操作栏节点
@@ -1121,8 +1218,8 @@ function init() {
                     
                     // 全平台防重保底：如果当前消息容器中已存在本项目的任何导出按钮，则跳过
                     if (msgContainer && msgContainer.querySelector('[data-test-id*="-to-obsidian-btn"], [data-test-id*="ai-to-obsidian-btn"]')) {
-                        if (contentEl && contentEl.getAttribute('data-aichat2doc-injected') !== 'true') {
-                            contentEl.setAttribute('data-aichat2doc-injected', 'true');
+                        if (contentEl && contentEl.getAttribute('data-gourd-injected') !== 'true') {
+                            contentEl.setAttribute('data-gourd-injected', 'true');
                         }
                         return;
                     }
@@ -1134,34 +1231,126 @@ function init() {
                                 (ab) => handleAction(ab, 'save'),
                                 (ab) => handleAction(ab, 'download'),
                                 () => handleExtractAll('save'),
-                                () => handleExtractAll('download')
+                                () => handleExtractAll('download'),
+                                () => handleAIOrganize()
                             );
                             // 标记内容节点以供后备检测
                             if (contentEl) {
-                                contentEl.setAttribute('data-aichat2doc-injected', 'true');
+                                contentEl.setAttribute('data-gourd-injected', 'true');
                             }
                         } catch (e) {
-                            console.error('AIchat2doc Injection Error:', e);
+                            console.error('Gourd Injection Error:', e);
                         }
                     }
                 }
             });
-            // 应用全量导出按钮的显示/隐藏设置
-            applyFullExportVisibility();
+            // 应用按平台的按钮可见性设置
+            applyButtonVisibility();
         }, 300);
     });
     observer.observe(document.body, { childList: true, subtree: true });
+
+    // 页面加载后立即应用一次按钮可见性设置，确保与 storage 同步
+    applyButtonVisibility();
 }
 
 /**
- * 根据 showRoundButtons 设置控制全量导出按钮的显示/隐藏
- * 作用于页面中所有带 .aichat2doc-full-export 类名的按钮
+ * 监听 chrome.storage.local 变化，在其他标签页修改 buttonVisibility 后自动应用
+ * 避免只能在当前活动标签页生效的问题
  */
-async function applyFullExportVisibility() {
+if (chrome.storage && chrome.storage.onChanged && chrome.storage.onChanged.addListener) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local') return;
+        if (changes.buttonVisibility) {
+            // 任意平台配置变化，重新应用当前页面的按钮可见性
+            applyButtonVisibility();
+        }
+    });
+}
+
+/**
+ * 防御性守护：监听所有 gourd-* 按钮的 style 属性变化
+ * 解决 minimax 等 SPA 框架在重新渲染时覆盖 inline style 导致按钮重新显示的问题
+ * 使用 debounce 避免频繁触发
+ */
+let visibilityGuardTimer = null;
+let visibilityGuardObserver = null;
+function startVisibilityGuard() {
+    if (visibilityGuardObserver) return;
+    try {
+        visibilityGuardObserver = new MutationObserver((mutations) => {
+            // 只关心我们注入的按钮的 style 属性变化
+            let needsReapply = false;
+            for (const m of mutations) {
+                if (m.type === 'attributes' && m.attributeName === 'style' && m.target) {
+                    const el = m.target;
+                    if (el.classList && (
+                        el.classList.contains('gourd-save-obsidian') ||
+                        el.classList.contains('gourd-download-md') ||
+                        el.classList.contains('gourd-save-all') ||
+                        el.classList.contains('gourd-download-all') ||
+                        el.classList.contains('gourd-ai-organize')
+                    )) {
+                        needsReapply = true;
+                        break;
+                    }
+                }
+            }
+            if (!needsReapply) return;
+            // debounce 100ms，避免在 SPA 批量重置中频繁触发
+            clearTimeout(visibilityGuardTimer);
+            visibilityGuardTimer = setTimeout(() => {
+                applyButtonVisibility();
+            }, 100);
+        });
+        visibilityGuardObserver.observe(document.body, {
+            attributes: true,
+            attributeFilter: ['style'],
+            subtree: true
+        });
+    } catch (e) {
+        console.error('Gourd visibility guard failed:', e);
+    }
+}
+// 尽早启动守护，覆盖所有 gourd 注入按钮（包括动态创建）
+startVisibilityGuard();
+
+/**
+ * 根据当前平台的 buttonVisibility 设置控制页面上所有注入按钮的显示/隐藏
+ * 作用于页面中所有带 gourd-* class 的按钮（单条、全量、AI整理）
+ * 未匹配任何平台时不做任何修改
+ */
+async function applyButtonVisibility() {
+    const platformKey = getCurrentPlatformKey();
+    if (!platformKey) return;
     const settings = await getSettings();
-    const display = settings.showRoundButtons ? '' : 'none';
-    document.querySelectorAll('.aichat2doc-full-export').forEach(el => {
-        el.style.display = display;
+    const cfg = resolveButtonVisibility(settings, platformKey);
+    // 使用 !important inline style：抵御 minimax 等 SPA 框架重新渲染时重置 style.display
+    const setVisible = (el, visible) => {
+        if (visible) {
+            el.style.removeProperty('display');
+        } else {
+            el.style.setProperty('display', 'none', 'important');
+        }
+    };
+
+    // 单条按钮：保存到Obsidian / 下载为Markdown
+    document.querySelectorAll('.gourd-save-obsidian').forEach(el => {
+        setVisible(el, cfg.saveObsidian);
+    });
+    document.querySelectorAll('.gourd-download-md').forEach(el => {
+        setVisible(el, cfg.downloadMd);
+    });
+    // 全量导出按钮：保存全量 / 下载全量
+    document.querySelectorAll('.gourd-save-all').forEach(el => {
+        setVisible(el, cfg.saveAll);
+    });
+    document.querySelectorAll('.gourd-download-all').forEach(el => {
+        setVisible(el, cfg.downloadAll);
+    });
+    // AI 整理按钮
+    document.querySelectorAll('.gourd-ai-organize').forEach(el => {
+        setVisible(el, cfg.aiOrganize);
     });
 }
 
@@ -1320,6 +1509,15 @@ async function handleExtractAll(actionType) {
 
         // 4. 执行结果
         if (isExtractingCancelled) { chrome.runtime.sendMessage({ action: 'EXTRACT_FINISHED' }); return; }
+
+        // AI 整理模式：对原始全量对话进行 AI 摘要/关键点提炼，拼装后进入可编辑预览面板
+        // runAIOrganize 自行接管进度浮窗与 isExtracting 生命周期
+        if (actionType === 'ai') {
+            overlayTakenOver = true;
+            await runAIOrganize(fullMd, settings);
+            return;
+        }
+
         // ZK Frontmatter 注入（settings 已在开头获取）
         fullMd = applyZKFrontmatter(fullMd, settings);
         const preFile = settings.zkEnabled ? generateZKFileName(settings) : await generateFileName(settings);
@@ -1354,6 +1552,417 @@ async function handleExtractAll(actionType) {
             isExtracting = false;
         }
     }
+}
+
+// ========== AI 整理功能（浏览器内置 Prompt API / LanguageModel） ==========
+
+/** AI 整理入口：复用全量提取流程（actionType='ai'），提取完成后进入 AI 处理与预览 */
+function handleAIOrganize() {
+    return handleExtractAll('ai');
+}
+
+/**
+ * 检测浏览器内置 AI（Prompt API）可用性
+ * @returns {Promise<'unsupported'|'unavailable'|'downloadable'|'downloading'|'available'>}
+ */
+async function checkAIAvailability() {
+    try {
+        if (typeof LanguageModel === 'undefined' || !LanguageModel || typeof LanguageModel.availability !== 'function') {
+            return 'unsupported';
+        }
+        const status = await LanguageModel.availability();
+        return status || 'unavailable';
+    } catch (e) {
+        console.warn('Gourd: 内置 AI 可用性检测失败', e);
+        return 'unsupported';
+    }
+}
+
+/**
+ * 将全量对话 Markdown 按轮次/段落切分为不超过预算的块，规避内置模型上下文窗口限制
+ * @param {string} md - 原始 Markdown
+ * @param {number} budget - 每块最大字符数
+ * @returns {string[]} 分块数组
+ */
+function splitMarkdownIntoChunks(md, budget) {
+    if (!md) return [];
+    if (md.length <= budget) return [md];
+    const segments = md.split(/\n---\n/);
+    const chunks = [];
+    let buf = '';
+    const flush = () => { if (buf.trim()) chunks.push(buf.trim()); buf = ''; };
+    for (const seg of segments) {
+        const piece = seg.trim();
+        if (!piece) continue;
+        if (piece.length > budget) {
+            flush();
+            const paras = piece.split(/\n\n+/);
+            let sub = '';
+            for (const p of paras) {
+                if (sub && (sub.length + p.length + 2) > budget) { chunks.push(sub); sub = ''; }
+                if (p.length > budget) {
+                    if (sub) { chunks.push(sub); sub = ''; }
+                    for (let i = 0; i < p.length; i += budget) chunks.push(p.slice(i, i + budget));
+                } else {
+                    sub += (sub ? '\n\n' : '') + p;
+                }
+            }
+            if (sub) chunks.push(sub);
+        } else if (buf && (buf.length + piece.length + 8) > budget) {
+            flush();
+            buf = piece;
+        } else {
+            buf += (buf ? '\n\n---\n\n' : '') + piece;
+        }
+    }
+    flush();
+    return chunks.length ? chunks : [md];
+}
+
+/** 构造单块整理提示词（内容较短时一次成型） */
+function buildSinglePrompt(fullMd) {
+    const sh = chrome.i18n.getMessage('aiSummaryHeading') || '摘要';
+    const kh = chrome.i18n.getMessage('aiKeyPointsHeading') || '关键点';
+    return `你是一名专业的知识整理助手。请阅读以下完整的 AI 对话，用与对话相同的语言进行整理，严格按如下 Markdown 结构输出：\n\n## ${sh}\n（用 2-4 句话概括整段对话的核心内容）\n\n## ${kh}\n- （提炼对话中的关键信息，按重要性排序，控制在 10 条以内）\n\n只输出上述两个部分，不要添加其它标题、前后缀或客套话，不要编造对话中不存在的信息。\n\n完整对话：\n"""\n${fullMd}\n"""`;
+}
+
+/** 构造分块要点提炼提示词（map 阶段） */
+function buildMapPrompt(chunk) {
+    return `你是一名专业的对话分析助手。请阅读以下 AI 对话片段，用与对话相同的语言提炼其中的关键信息点，输出为简洁的 Markdown 无序列表（每行以 "- " 开头）。只输出要点列表，不要添加标题或解释，不要编造不存在的信息。\n\n对话片段：\n"""\n${chunk}\n"""`;
+}
+
+/** 构造要点汇总提示词（reduce 阶段） */
+function buildReducePrompt(pointsText) {
+    const sh = chrome.i18n.getMessage('aiSummaryHeading') || '摘要';
+    const kh = chrome.i18n.getMessage('aiKeyPointsHeading') || '关键点';
+    return `你是一名专业的知识整理助手。以下是从一段 AI 对话中分批提炼出的要点。请整合、去重、归纳，用与要点相同的语言，严格按如下 Markdown 结构输出：\n\n## ${sh}\n（用 2-4 句话概括整段对话的核心内容）\n\n## ${kh}\n- （合并同类项后的关键信息，按重要性排序，控制在 10 条以内）\n\n只输出上述两个部分，不要添加其它标题或说明，不要编造不存在的信息。\n\n待整合的要点：\n"""\n${pointsText}\n"""`;
+}
+
+/**
+ * 调用内置模型，在超出上下文配额时自动缩减输入重试
+ * @param {Object} session - LanguageModel 会话
+ * @param {string} prompt - 提示词
+ * @param {AbortSignal} signal - 中断信号
+ * @param {number} [depth] - 递归深度保护
+ * @returns {Promise<string>}
+ */
+async function promptWithRetry(session, prompt, signal, depth = 0) {
+    try {
+        return await session.prompt(prompt, { signal });
+    } catch (e) {
+        const isQuota = e && (e.name === 'QuotaExceededError' || /quota|too large|input is too large/i.test(e.message || ''));
+        if (isQuota && depth < 3 && prompt.length > 800) {
+            const truncated = prompt.slice(0, Math.floor(prompt.length * 0.6));
+            return await promptWithRetry(session, truncated, signal, depth + 1);
+        }
+        throw e;
+    }
+}
+
+/**
+ * AI 整理主流程：可用性检测 -> 创建会话（含模型下载进度）-> map-reduce 生成摘要与关键点 -> 拼装 -> 预览面板
+ * 接管进度浮窗与 isExtracting 生命周期，内部已捕获异常不会向外抛出
+ * @param {string} rawFullMd - 未注入 Frontmatter 的原始全量对话 Markdown
+ * @param {Object} settings - 插件设置
+ */
+async function runAIOrganize(rawFullMd, settings) {
+    const status = await checkAIAvailability();
+    if (status === 'unsupported' || status === 'unavailable') {
+        showAIUnavailableOverlay(rawFullMd, settings);
+        return;
+    }
+
+    const controller = new AbortController();
+    if (progressOverlayEl) {
+        const cancelBtn = progressOverlayEl.querySelector('.gourd-progress-cancel-btn');
+        if (cancelBtn) cancelBtn.addEventListener('click', () => { try { controller.abort(); } catch (_) {} });
+    }
+
+    let session = null;
+    try {
+        updateExtractionProgress(90, chrome.i18n.getMessage('aiProcessing') || 'AI 正在整理对话...');
+
+        session = await LanguageModel.create({
+            signal: controller.signal,
+            monitor(m) {
+                m.addEventListener('downloadprogress', (e) => {
+                    const pct = Math.round((e.loaded || 0) * 100);
+                    updateExtractionProgress(pct, chrome.i18n.getMessage('aiDownloadingModel', [`${pct}%`]) || `正在下载 AI 模型 ${pct}%...`);
+                });
+            }
+        });
+
+        if (isExtractingCancelled) { isExtracting = false; hideExtractionProgress(); return; }
+
+        const CHUNK_BUDGET = 3000;
+        const chunks = splitMarkdownIntoChunks(rawFullMd, CHUNK_BUDGET);
+        let organized = '';
+
+        if (chunks.length <= 1) {
+            updateExtractionProgress(95, chrome.i18n.getMessage('aiSummarizing', ['1', '1']) || '正在整理 1/1...');
+            organized = await promptWithRetry(session, buildSinglePrompt(chunks[0] || rawFullMd), controller.signal);
+        } else {
+            const partials = [];
+            for (let i = 0; i < chunks.length; i++) {
+                if (isExtractingCancelled) { isExtracting = false; hideExtractionProgress(); return; }
+                updateExtractionProgress(90 + Math.round(8 * ((i + 1) / chunks.length)), chrome.i18n.getMessage('aiSummarizing', [String(i + 1), String(chunks.length)]) || `正在整理 ${i + 1}/${chunks.length}...`);
+                const part = await promptWithRetry(session, buildMapPrompt(chunks[i]), controller.signal);
+                if (part && part.trim()) partials.push(part.trim());
+            }
+            updateExtractionProgress(99, chrome.i18n.getMessage('aiSummarizing', [String(chunks.length), String(chunks.length)]) || '正在汇总...');
+            organized = await promptWithRetry(session, buildReducePrompt(partials.join('\n')), controller.signal);
+        }
+
+        try { session.destroy(); } catch (_) {}
+        session = null;
+
+        if (isExtractingCancelled) { isExtracting = false; hideExtractionProgress(); return; }
+        if (!organized || !organized.trim()) throw new Error('empty AI result');
+
+        const originalHeading = chrome.i18n.getMessage('aiOriginalHeading') || '完整对话';
+        let finalMd = `${organized.trim()}\n\n---\n\n# ${originalHeading}\n\n${rawFullMd}`;
+        finalMd = applyZKFrontmatter(finalMd, settings);
+        const preFile = settings.zkEnabled ? generateZKFileName(settings) : await generateFileName(settings);
+
+        showAIResultOverlay(finalMd, preFile, settings);
+    } catch (err) {
+        try { if (session) session.destroy(); } catch (_) {}
+        if ((controller.signal && controller.signal.aborted) || isExtractingCancelled || (err && err.name === 'AbortError')) {
+            isExtracting = false;
+            return;
+        }
+        console.error('Gourd AI 整理失败:', err);
+        showAIErrorOverlay(rawFullMd, settings, (err && err.message) ? String(err.message) : '');
+    }
+}
+
+/**
+ * 将（非 AI 的）原始全量对话按普通流程导出，供 AI 不可用/失败时降级使用
+ * @param {string} rawFullMd - 原始全量对话 Markdown
+ * @param {Object} settings - 插件设置
+ * @param {'save'|'download'} type - 导出方式
+ */
+async function aiFallbackExport(rawFullMd, settings, type) {
+    const md = applyZKFrontmatter(rawFullMd, settings);
+    const preFile = settings.zkEnabled ? generateZKFileName(settings) : await generateFileName(settings);
+    if (type === 'download') {
+        await performDownload(md, preFile);
+        isExtracting = false;
+        hideExtractionProgress();
+    } else {
+        const result = await performSave(md, preFile);
+        if (result && result.overlayTakenOver) return;
+        isExtracting = false;
+        hideExtractionProgress();
+    }
+}
+
+/** AI 面板头部星形图标 */
+function aiOverlayIconHTML(color) {
+    return `<svg viewBox="0 0 24 24" width="40" height="40" fill="${color || '#a78bfa'}" style="filter: drop-shadow(0 0 8px rgba(167,139,250,0.4)) !important; display: block !important; margin: 0 auto !important;"><path d="M12 2l2.4 6.4L21 11l-6.6 2.6L12 20l-2.4-6.4L3 11l6.6-2.6z"></path></svg>`;
+}
+
+/**
+ * AI 整理完成后的可编辑预览面板：保存到 Obsidian / 下载 / 复制 / 取消
+ * @param {string} md - 拼装后的完整 Markdown
+ * @param {string} preFile - 预生成文件名（不含 .md）
+ * @param {Object} settings - 插件设置
+ */
+function showAIResultOverlay(md, preFile, settings) {
+    if (!progressOverlayEl) {
+        progressOverlayEl = document.createElement('div');
+        progressOverlayEl.className = 'gourd-progress-overlay';
+        const c = document.createElement('div');
+        c.className = 'gourd-progress-card';
+        progressOverlayEl.appendChild(c);
+        document.body.appendChild(progressOverlayEl);
+    }
+    const card = progressOverlayEl.querySelector('.gourd-progress-card');
+    if (!card) return;
+    card.classList.add('gourd-wide');
+    card.style.maxHeight = '88vh';
+    card.style.overflowY = 'auto';
+    card.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'gourd-progress-header';
+    const iconContainer = document.createElement('div');
+    iconContainer.className = 'gourd-auth-icon-container';
+    iconContainer.innerHTML = aiOverlayIconHTML('#a78bfa');
+    header.appendChild(iconContainer);
+
+    const title = document.createElement('div');
+    title.className = 'gourd-progress-percent';
+    title.style.cssText = 'font-size: 20px !important; margin-top: 8px !important;';
+    title.textContent = chrome.i18n.getMessage('aiResultReady') || 'AI 整理完成';
+    header.appendChild(title);
+
+    const desc = document.createElement('div');
+    desc.className = 'gourd-progress-text';
+    desc.style.cssText = 'max-width: 460px !important; line-height: 1.6 !important; margin-top: 4px !important;';
+    desc.textContent = chrome.i18n.getMessage('aiPreviewHint') || '可编辑下方内容，然后选择保存或下载。';
+    header.appendChild(desc);
+    card.appendChild(header);
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'gourd-ai-result-textarea';
+    textarea.value = md;
+    textarea.spellcheck = false;
+    card.appendChild(textarea);
+
+    const btnGroup = document.createElement('div');
+    btnGroup.className = 'gourd-btn-group';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'gourd-btn-primary';
+    saveBtn.textContent = chrome.i18n.getMessage('saveToObsidian') || '保存到 Obsidian';
+    saveBtn.onclick = async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        saveBtn.disabled = true;
+        try {
+            const result = await performSave(textarea.value, preFile);
+            if (result && result.overlayTakenOver) return;
+            title.textContent = chrome.i18n.getMessage('saveSuccess') || '✓ 已保存';
+            btnGroup.style.display = 'none';
+            isExtracting = false;
+            setTimeout(hideExtractionProgress, 1200);
+        } catch (err) {
+            saveBtn.disabled = false;
+        }
+    };
+    btnGroup.appendChild(saveBtn);
+
+    const dlBtn = document.createElement('button');
+    dlBtn.className = 'gourd-btn-secondary';
+    dlBtn.textContent = chrome.i18n.getMessage('downloadAsMd') || '下载 Markdown';
+    dlBtn.onclick = async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        await performDownload(textarea.value, preFile);
+        title.textContent = chrome.i18n.getMessage('saveSuccess') || '✓ 已开始下载';
+        btnGroup.style.display = 'none';
+        isExtracting = false;
+        setTimeout(hideExtractionProgress, 1200);
+    };
+    btnGroup.appendChild(dlBtn);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'gourd-btn-gray';
+    const copyLabel = chrome.i18n.getMessage('copyToClipboard') || '复制';
+    copyBtn.textContent = copyLabel;
+    copyBtn.onclick = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const done = () => { copyBtn.textContent = '✓ ' + copyLabel; setTimeout(() => { copyBtn.textContent = copyLabel; }, 1500); };
+        try {
+            navigator.clipboard.writeText(textarea.value).then(done).catch(() => { textarea.select(); document.execCommand('copy'); done(); });
+        } catch (_) {
+            textarea.select(); document.execCommand('copy'); done();
+        }
+    };
+    btnGroup.appendChild(copyBtn);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'gourd-btn-gray';
+    cancelBtn.textContent = chrome.i18n.getMessage('cancel') || '取消';
+    cancelBtn.onclick = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        isExtracting = false;
+        hideExtractionProgress();
+    };
+    btnGroup.appendChild(cancelBtn);
+
+    card.appendChild(btnGroup);
+}
+
+/**
+ * AI 不可用降级面板（内置 AI 不支持/不可用时）：引导改用普通导出
+ * @param {string} rawFullMd - 原始全量对话 Markdown
+ * @param {Object} settings - 插件设置
+ */
+function showAIUnavailableOverlay(rawFullMd, settings) {
+    showAIFallbackOverlay(
+        chrome.i18n.getMessage('aiUnavailable') || '内置 AI 不可用',
+        chrome.i18n.getMessage('aiUnavailableDesc') || '当前浏览器未启用内置 AI 模型。您可以改用普通导出。',
+        rawFullMd, settings
+    );
+}
+
+/**
+ * AI 整理失败降级面板：显示错误信息并引导改用普通导出
+ * @param {string} rawFullMd - 原始全量对话 Markdown
+ * @param {Object} settings - 插件设置
+ * @param {string} [errMsg] - 错误信息
+ */
+function showAIErrorOverlay(rawFullMd, settings, errMsg) {
+    showAIFallbackOverlay(
+        chrome.i18n.getMessage('aiError') || 'AI 整理失败',
+        errMsg || (chrome.i18n.getMessage('aiError') || 'AI 整理失败'),
+        rawFullMd, settings
+    );
+}
+
+/**
+ * AI 不可用 / 失败时的降级面板：改用普通导出（保存/下载）或取消
+ * @param {string} titleText - 面板标题
+ * @param {string} descText - 说明文案
+ * @param {string} rawFullMd - 原始全量对话 Markdown
+ * @param {Object} settings - 插件设置
+ */
+function showAIFallbackOverlay(titleText, descText, rawFullMd, settings) {
+    if (!progressOverlayEl) {
+        progressOverlayEl = document.createElement('div');
+        progressOverlayEl.className = 'gourd-progress-overlay';
+        const c = document.createElement('div');
+        c.className = 'gourd-progress-card';
+        progressOverlayEl.appendChild(c);
+        document.body.appendChild(progressOverlayEl);
+    }
+    const card = progressOverlayEl.querySelector('.gourd-progress-card');
+    if (!card) return;
+    card.classList.remove('gourd-wide');
+    card.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'gourd-progress-header';
+    const iconContainer = document.createElement('div');
+    iconContainer.className = 'gourd-auth-icon-container';
+    iconContainer.innerHTML = aiOverlayIconHTML('#f59e0b');
+    header.appendChild(iconContainer);
+
+    const title = document.createElement('div');
+    title.className = 'gourd-progress-percent';
+    title.style.cssText = 'font-size: 20px !important; margin-top: 8px !important;';
+    title.textContent = titleText;
+    header.appendChild(title);
+
+    const desc = document.createElement('div');
+    desc.className = 'gourd-progress-text';
+    desc.style.cssText = 'max-width: 320px !important; line-height: 1.6 !important; margin-top: 4px !important;';
+    desc.textContent = descText;
+    header.appendChild(desc);
+    card.appendChild(header);
+
+    const btnGroup = document.createElement('div');
+    btnGroup.className = 'gourd-btn-group';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'gourd-btn-primary';
+    saveBtn.textContent = chrome.i18n.getMessage('saveToObsidian') || '保存到 Obsidian';
+    saveBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); saveBtn.disabled = true; aiFallbackExport(rawFullMd, settings, 'save'); };
+    btnGroup.appendChild(saveBtn);
+
+    const dlBtn = document.createElement('button');
+    dlBtn.className = 'gourd-btn-secondary';
+    dlBtn.textContent = chrome.i18n.getMessage('downloadAsMd') || '下载 Markdown';
+    dlBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); aiFallbackExport(rawFullMd, settings, 'download'); };
+    btnGroup.appendChild(dlBtn);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'gourd-btn-gray';
+    cancelBtn.textContent = chrome.i18n.getMessage('cancel') || '取消';
+    cancelBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); isExtracting = false; hideExtractionProgress(); };
+    btnGroup.appendChild(cancelBtn);
+
+    card.appendChild(btnGroup);
 }
 
 /** 辅助功能：生成文件名 */
@@ -1496,7 +2105,7 @@ async function performSave(content, preFile, preVault) {
             }, (response) => {
                 // 如果后台成功直接通过已授权的 FSSA 句柄静默写入并唤起了客户端，则无需弹窗引导
                 if (response && response.status === 'success' && response.direct) {
-                    console.log('AIchat2doc: 长对话后台静默直写成功');
+                    console.log('Gourd: 长对话后台静默直写成功');
                     resolve({ overlayTakenOver: false });
                     return;
                 }
@@ -1518,21 +2127,21 @@ async function performSave(content, preFile, preVault) {
 function showLongContentOptionsOverlay(content, fileName, settings) {
     if (!progressOverlayEl) {
         progressOverlayEl = document.createElement('div');
-        progressOverlayEl.className = 'aichat2doc-progress-overlay';
+        progressOverlayEl.className = 'gourd-progress-overlay';
         const card = document.createElement('div');
-        card.className = 'aichat2doc-progress-card';
+        card.className = 'gourd-progress-card';
         progressOverlayEl.appendChild(card);
         document.body.appendChild(progressOverlayEl);
     }
-    const card = progressOverlayEl.querySelector('.aichat2doc-progress-card');
+    const card = progressOverlayEl.querySelector('.gourd-progress-card');
     if (!card) return;
     card.innerHTML = '';
 
     const header = document.createElement('div');
-    header.className = 'aichat2doc-progress-header';
+    header.className = 'gourd-progress-header';
 
     const iconContainer = document.createElement('div');
-    iconContainer.className = 'aichat2doc-auth-icon-container';
+    iconContainer.className = 'gourd-auth-icon-container';
     iconContainer.innerHTML = `
         <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0 0 8px rgba(167,139,250,0.4)) !important; display: block !important; margin: 0 auto !important;">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
@@ -1541,13 +2150,13 @@ function showLongContentOptionsOverlay(content, fileName, settings) {
     header.appendChild(iconContainer);
 
     const title = document.createElement('div');
-    title.className = 'aichat2doc-progress-percent';
+    title.className = 'gourd-progress-percent';
     title.style.cssText = 'font-size: 20px !important; margin-top: 8px !important;';
     title.textContent = '长对话保存就绪';
     header.appendChild(title);
 
     const desc = document.createElement('div');
-    desc.className = 'aichat2doc-progress-text';
+    desc.className = 'gourd-progress-text';
     desc.style.cssText = 'max-width: 300px !important; line-height: 1.6 !important; margin-top: 4px !important;';
     const hasFolder = !!settings.vaultFolderName;
     if (hasFolder) {
@@ -1559,11 +2168,11 @@ function showLongContentOptionsOverlay(content, fileName, settings) {
     card.appendChild(header);
 
     const btnGroup = document.createElement('div');
-    btnGroup.className = 'aichat2doc-btn-group';
+    btnGroup.className = 'gourd-btn-group';
     btnGroup.style.cssText = 'display: flex !important; flex-direction: column !important; width: 100% !important; gap: 10px !important; margin-top: 12px !important;';
 
     const authBtn = document.createElement('button');
-    authBtn.className = 'aichat2doc-btn-primary';
+    authBtn.className = 'gourd-btn-primary';
     authBtn.textContent = hasFolder ? '一键激活授权并保存' : '授权文件夹并保存';
     authBtn.onclick = (e) => {
         e.preventDefault();
@@ -1577,7 +2186,7 @@ function showLongContentOptionsOverlay(content, fileName, settings) {
     btnGroup.appendChild(authBtn);
 
     const dlBtn = document.createElement('button');
-    dlBtn.className = 'aichat2doc-btn-secondary';
+    dlBtn.className = 'gourd-btn-secondary';
     dlBtn.textContent = '直接下载 Markdown 笔记';
     dlBtn.onclick = (e) => {
         e.preventDefault();
@@ -1595,7 +2204,7 @@ function showLongContentOptionsOverlay(content, fileName, settings) {
     btnGroup.appendChild(dlBtn);
 
     const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'aichat2doc-btn-gray';
+    cancelBtn.className = 'gourd-btn-gray';
     cancelBtn.textContent = '取消';
     cancelBtn.onclick = (e) => {
         e.preventDefault();
@@ -1624,8 +2233,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         handleExtractAll(request.type);
         sendResponse({ status: 'started' });
     } else if (request.action === 'TOGGLE_ROUND_BUTTONS') {
-        // popup 设置变更时动态控制全量导出按钮的显示/隐藏
-        applyFullExportVisibility();
+        // popup 设置变更时动态控制按钮的显示/隐藏
+        applyButtonVisibility();
         sendResponse({ status: 'ok' });
     } else if (request.action === 'EXTRACT_FINISHED') {
         isExtracting = false;
@@ -1633,7 +2242,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         setTimeout(hideExtractionProgress, 1200);
         sendResponse({ status: 'ok' });
     } else if (request.action === 'EXTRACT_ERROR') {
-        const authBtn = progressOverlayEl ? progressOverlayEl.querySelector('.aichat2doc-btn-primary') : null;
+        const authBtn = progressOverlayEl ? progressOverlayEl.querySelector('.gourd-btn-primary') : null;
         if (authBtn && authBtn.disabled) {
             authBtn.disabled = false;
             authBtn.textContent = authBtn.dataset.originalText || '授权并保存';

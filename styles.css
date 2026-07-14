@@ -5,7 +5,7 @@
  * @license GPL-3.0
  * @copyright 2026 unibox
  * 
- * AIchat2doc - AI对话导出为Obsidian笔记
+ * Gourd - AI对话导出为Obsidian笔记
  * Copyright (C) 2026 masclown
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -56,7 +56,7 @@
 
 /* ========== 全量导出按钮（操作栏内嵌） ========== */
 /* 全量导出按钮的显示/隐藏通过 JS 的 applyFullExportVisibility() 控制 inline style */
-.aichat2doc-full-export {
+.gourd-full-export {
     /* 默认跟随平台按钮风格，无需额外样式 */
 }
 
@@ -88,7 +88,7 @@ message-actions {
 }
 
 /* ========== 网页端全量导出毛玻璃进度浮窗 ========== */
-.aichat2doc-progress-overlay {
+.gourd-progress-overlay {
     position: fixed !important;
     top: 0 !important;
     left: 0 !important;
@@ -106,11 +106,11 @@ message-actions {
     transition: opacity 0.3s ease !important;
 }
 
-.aichat2doc-progress-overlay.fade-out {
+.gourd-progress-overlay.fade-out {
     opacity: 0 !important;
 }
 
-.aichat2doc-progress-card {
+.gourd-progress-card {
     background: rgba(26, 26, 46, 0.82) !important;
     backdrop-filter: blur(20px) !important;
     -webkit-backdrop-filter: blur(20px) !important;
@@ -124,10 +124,10 @@ message-actions {
     flex-direction: column !important;
     gap: 18px !important;
     align-items: center !important;
-    animation: aichat2doc-zoom-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    animation: gourd-zoom-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
-.aichat2doc-progress-header {
+.gourd-progress-header {
     display: flex !important;
     flex-direction: column !important;
     align-items: center !important;
@@ -136,7 +136,7 @@ message-actions {
 }
 
 /* 渐变流光文字 */
-.aichat2doc-progress-percent {
+.gourd-progress-percent {
     font-size: 32px !important;
     font-weight: 700 !important;
     background: linear-gradient(135deg, #c4b5fd, #8b5cf6) !important;
@@ -145,7 +145,7 @@ message-actions {
     letter-spacing: -0.5px !important;
 }
 
-.aichat2doc-progress-text {
+.gourd-progress-text {
     font-size: 13px !important;
     color: #a5a0c0 !important;
     text-align: center !important;
@@ -154,7 +154,7 @@ message-actions {
 }
 
 /* 进度条轨道 */
-.aichat2doc-progress-bar-track {
+.gourd-progress-bar-track {
     width: 100% !important;
     height: 10px !important;
     background: rgba(255, 255, 255, 0.08) !important;
@@ -164,7 +164,7 @@ message-actions {
 }
 
 /* 带有流动斜纹效果的进度条 */
-.aichat2doc-progress-bar {
+.gourd-progress-bar {
     height: 100% !important;
     width: 0% !important;
     background: linear-gradient(90deg, #7c3aed, #c4b5fd) !important;
@@ -174,7 +174,7 @@ message-actions {
     overflow: hidden !important;
 }
 
-.aichat2doc-progress-bar::after {
+.gourd-progress-bar::after {
     content: '' !important;
     position: absolute !important;
     top: 0 !important;
@@ -192,11 +192,11 @@ message-actions {
         transparent
     ) !important;
     background-size: 16px 16px !important;
-    animation: aichat2doc-bar-stripes 1s linear infinite !important;
+    animation: gourd-bar-stripes 1s linear infinite !important;
 }
 
 /* 取消按钮 */
-.aichat2doc-progress-cancel-btn {
+.gourd-progress-cancel-btn {
     background: rgba(239, 68, 68, 0.08) !important;
     border: 1px solid rgba(239, 68, 68, 0.25) !important;
     color: #f87171 !important;
@@ -212,7 +212,7 @@ message-actions {
     justify-content: center !important;
 }
 
-.aichat2doc-progress-cancel-btn:hover {
+.gourd-progress-cancel-btn:hover {
     background: rgba(239, 68, 68, 0.2) !important;
     border-color: #f87171 !important;
     color: #ffffff !important;
@@ -220,17 +220,125 @@ message-actions {
     transform: translateY(-1px) !important;
 }
 
-.aichat2doc-progress-cancel-btn:active {
+.gourd-progress-cancel-btn:active {
     transform: scale(0.97) translateY(0) !important;
 }
 
 /* ========== 动效动画 ========== */
-@keyframes aichat2doc-zoom-in {
+@keyframes gourd-zoom-in {
     from { opacity: 0; transform: scale(0.95); }
     to { opacity: 1; transform: scale(1); }
 }
 
-@keyframes aichat2doc-bar-stripes {
+@keyframes gourd-bar-stripes {
     from { background-position: 16px 0; }
     to { background-position: 0 0; }
+}
+
+/* ========== 长对话 / AI 整理结果面板 ========== */
+/* 加宽卡片，便于阅读与编辑整理结果 */
+.gourd-progress-card.gourd-wide {
+    width: 560px !important;
+}
+
+/* 授权/AI 图标容器（showLongContentOptionsOverlay 与 AI 面板共用） */
+.gourd-auth-icon-container {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+}
+
+/* 面板按钮组（纵向排列） */
+.gourd-btn-group {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    gap: 10px !important;
+    margin-top: 12px !important;
+}
+
+.gourd-btn-primary,
+.gourd-btn-secondary,
+.gourd-btn-gray {
+    width: 100% !important;
+    border-radius: 10px !important;
+    padding: 11px 18px !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    outline: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+    font-family: inherit !important;
+    box-sizing: border-box !important;
+    border: 1px solid transparent !important;
+}
+
+.gourd-btn-primary {
+    background: linear-gradient(135deg, #7c3aed, #a78bfa) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 15px rgba(124, 58, 237, 0.35) !important;
+}
+
+.gourd-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px) !important;
+    box-shadow: 0 6px 20px rgba(124, 58, 237, 0.5) !important;
+}
+
+.gourd-btn-primary:disabled {
+    opacity: 0.7 !important;
+    cursor: default !important;
+}
+
+.gourd-btn-secondary {
+    background: rgba(167, 139, 250, 0.12) !important;
+    color: #c4b5fd !important;
+    border: 1px solid rgba(167, 139, 250, 0.35) !important;
+}
+
+.gourd-btn-secondary:hover:not(:disabled) {
+    background: rgba(167, 139, 250, 0.22) !important;
+    color: #ffffff !important;
+    border-color: #a78bfa !important;
+}
+
+.gourd-btn-gray {
+    background: rgba(255, 255, 255, 0.06) !important;
+    color: #a5a0c0 !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+.gourd-btn-gray:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.12) !important;
+    color: #ffffff !important;
+}
+
+/* AI 整理结果可编辑预览框 */
+.gourd-ai-result-textarea {
+    width: 100% !important;
+    min-height: 220px !important;
+    max-height: 45vh !important;
+    box-sizing: border-box !important;
+    background: rgba(10, 10, 20, 0.55) !important;
+    color: #d8d4ec !important;
+    border: 1px solid rgba(167, 139, 250, 0.25) !important;
+    border-radius: 10px !important;
+    padding: 12px 14px !important;
+    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace !important;
+    font-size: 12.5px !important;
+    line-height: 1.6 !important;
+    resize: vertical !important;
+    outline: none !important;
+    overflow-y: auto !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+}
+
+.gourd-ai-result-textarea:focus {
+    border-color: #a78bfa !important;
+    box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.2) !important;
 }

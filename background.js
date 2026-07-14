@@ -2,7 +2,7 @@
  * @fileoverview 后台脚本 - 处理静默下载、协议跳转与长内容暂存
  * 利用 chrome.downloads API 绕过页面端的用户激活限制
  * 利用 chrome.storage.session 暂存全量对话提取结果
- * @version 0.0.26
+ * @version 0.2.2
  */
 
 // 存储当前处于激活状态的授权小窗口信息，映射关系为 windowId -> sourceTabId
@@ -117,7 +117,7 @@ function handleOpenObsidian(message, sender, sendResponse) {
  */
 function openDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('AIchat2doc', 1);
+    const request = indexedDB.open('Gourd', 1);
     request.onupgradeneeded = (event) => {
       event.target.result.createObjectStore('handles');
     };

@@ -1,12 +1,12 @@
 /**
  * @fileoverview 弹出设置界面逻辑 - 加载/保存用户设置（含文件名自定义、FSSA 直写 Vault）
  * 支持 i18n 国际化，自动跟随浏览器语言
- * @version 0.0.26
+ * @version 0.2.2
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
  *
- * AIchat2doc - AI对话导出为Obsidian笔记
+ * Gourd - AI对话导出为Obsidian笔记
  * Copyright (C) 2026 masclown
  */
 
@@ -22,12 +22,35 @@ const DEFAULT_SETTINGS = {
   customSource: '',               // 自定义来源文本
   fileNameTemplate: '{YYYY}{MM}{DD}{HH}{mm}-{source}' + chrome.i18n.getMessage('chatLog'),
   showRoundButtons: true,         // 是否在对话下方显示导出按钮
+  aiOrganizeEnabled: true,        // 是否在操作栏显示 AI 整理按钮
+  // ===== 按钮显示按平台控制（与 content.js DEFAULT_SETTINGS 保持同步）=====
+  buttonVisibility: {
+    gemini:    { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+    deepseek:  { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+    kimi:      { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+    doubao:    { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+    qianwen:   { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
+    minimax:   { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true }
+  },
   // ===== ZK 笔记元索引设置（与 content.js DEFAULT_SETTINGS 保持同步）=====
   zkEnabled: false,
   zkAuthor: 'Watchin',
   zkRelativePath: 'ZK卡片',
   zkNoteType: 'note'
 };
+
+/** 按钮可见性字段定义 */
+const BV_FIELDS = ['saveObsidian', 'downloadMd', 'saveAll', 'downloadAll', 'aiOrganize'];
+const BV_BTN_IDS = {
+  saveObsidian: 'bv_saveObsidian',
+  downloadMd: 'bv_downloadMd',
+  saveAll: 'bv_saveAll',
+  downloadAll: 'bv_downloadAll',
+  aiOrganize: 'bv_aiOrganize'
+};
+let currentBvTab = 'all'; // 当前选中的平台 Tab（'all' 或平台 key）
+/** 当前内存中的按钮可见性配置（与 storage 中的 buttonVisibility 同步） */
+let stateButtonVisibility = cloneButtonVisibility(DEFAULT_SETTINGS.buttonVisibility);
 
 // ========== IndexedDB 工具函数（用于存取 FileSystemDirectoryHandle）==========
 
@@ -37,7 +60,7 @@ const DEFAULT_SETTINGS = {
  */
 function openDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('AIchat2doc', 1);
+    const request = indexedDB.open('Gourd', 1);
     request.onupgradeneeded = (event) => {
       event.target.result.createObjectStore('handles');
     };
@@ -205,6 +228,176 @@ function toggleSourceMode() {
   updatePreview();
 }
 
+// ========== 按钮显示控制（按平台） ==========
+
+/**
+ * 从 DEFAULT_SETTINGS.buttonVisibility 派生所有平台 key 列表
+ * @returns {string[]} 平台 key 数组
+ */
+function getAllPlatformKeys() {
+  return Object.keys(DEFAULT_SETTINGS.buttonVisibility || {});
+}
+
+/**
+ * 深度拷贝一份按钮可见性配置，避免与原对象共享引用
+ * @param {Object} bv - 原始 buttonVisibility 对象
+ * @returns {Object} 深拷贝后的对象
+ */
+function cloneButtonVisibility(bv) {
+  const out = {};
+  for (const key of Object.keys(bv || {})) {
+    out[key] = { ...bv[key] };
+  }
+  return out;
+}
+
+/**
+ * 确保 storage 中读出的 buttonVisibility 结构完整，缺失字段以默认值补齐
+ * @param {Object} raw - 从 storage 读出的原始 buttonVisibility
+ * @returns {Object} 补齐后的完整配置
+ */
+function normalizeButtonVisibility(raw) {
+  const out = cloneButtonVisibility(DEFAULT_SETTINGS.buttonVisibility);
+  if (!raw || typeof raw !== 'object') return out;
+  for (const platform of Object.keys(out)) {
+    const src = raw[platform];
+    if (src && typeof src === 'object') {
+      for (const field of BV_FIELDS) {
+        if (typeof src[field] === 'boolean') out[platform][field] = src[field];
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 根据当前 Tab 渲染 5 个按钮开关的状态
+ * - "all" Tab：若所有平台配置完全一致则显示该值，否则显示为 checked 但用户修改将触发批量同步
+ * - 具体平台 Tab：加载该平台的真实配置
+ * @param {string} tab - 'all' 或平台 key
+ */
+function renderButtonVisibilityForTab(tab) {
+  const bv = stateButtonVisibility;
+  if (tab === 'all') {
+    const platformKeys = getAllPlatformKeys();
+    if (platformKeys.length === 0) return;
+    const first = bv[platformKeys[0]];
+    // 检查所有平台是否完全一致
+    let allSame = true;
+    for (const field of BV_FIELDS) {
+      for (const p of platformKeys) {
+        if (!bv[p] || bv[p][field] !== first[field]) { allSame = false; break; }
+      }
+      if (!allSame) break;
+    }
+    // 若不完全一致，仍显示当前第一个平台的值（用户修改会触发批量同步逻辑）
+    for (const field of BV_FIELDS) {
+      const el = document.getElementById(BV_BTN_IDS[field]);
+      if (el) el.checked = first[field] !== false;
+    }
+  } else {
+    const cfg = bv[tab] || DEFAULT_SETTINGS.buttonVisibility[tab];
+    for (const field of BV_FIELDS) {
+      const el = document.getElementById(BV_BTN_IDS[field]);
+      if (el) el.checked = cfg[field] !== false;
+    }
+  }
+}
+
+/**
+ * 从 UI 收集按钮可见性写回 stateButtonVisibility
+ * - "all" Tab：将当前 UI 状态批量应用到所有平台
+ * - 具体平台 Tab：只更新该平台
+ */
+function collectButtonVisibilityFromUI() {
+  if (!stateButtonVisibility) return;
+  const tab = currentBvTab;
+  const uiState = {};
+  for (const field of BV_FIELDS) {
+    const el = document.getElementById(BV_BTN_IDS[field]);
+    uiState[field] = !!(el && el.checked);
+  }
+  if (tab === 'all') {
+    for (const p of getAllPlatformKeys()) {
+      if (!stateButtonVisibility[p]) stateButtonVisibility[p] = {};
+      Object.assign(stateButtonVisibility[p], uiState);
+    }
+  } else {
+    if (!stateButtonVisibility[tab]) stateButtonVisibility[tab] = { ...DEFAULT_SETTINGS.buttonVisibility[tab] };
+    Object.assign(stateButtonVisibility[tab], uiState);
+  }
+}
+
+/**
+ * 将 UI 变更即时持久化到 storage 并通知当前标签页 content.js
+ * @param {string} [tabOverride] - 可选，若提供则视为切换到该 Tab 后触发的变更
+ */
+function persistButtonVisibilityChange(tabOverride) {
+  if (tabOverride) currentBvTab = tabOverride;
+  collectButtonVisibilityFromUI();
+  // 同步到 storage（不影响其他字段）
+  chrome.storage.local.set({ buttonVisibility: stateButtonVisibility }, () => {
+    notifyContentScript('TOGGLE_ROUND_BUTTONS');
+  });
+}
+
+/**
+ * 从当前 UI 收集按钮可见性并返回完整的 buttonVisibility 对象（用于保存）
+ * 与 collectButtonVisibilityFromUI 的区别：本函数会返回补齐了所有平台所有字段的完整对象
+ * @returns {Object} 完整的 buttonVisibility
+ */
+function collectButtonVisibilityForSave() {
+  // 先把当前 UI 状态写回 stateButtonVisibility
+  collectButtonVisibilityFromUI();
+  // 以 DEFAULT_SETTINGS.buttonVisibility 为模板，补齐缺失字段
+  const out = cloneButtonVisibility(DEFAULT_SETTINGS.buttonVisibility);
+  for (const p of getAllPlatformKeys()) {
+    if (stateButtonVisibility[p]) {
+      for (const field of BV_FIELDS) {
+        if (typeof stateButtonVisibility[p][field] === 'boolean') {
+          out[p][field] = stateButtonVisibility[p][field];
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 为平台 Tab 按钮绑定点击切换逻辑
+ */
+function bindPlatformTabs() {
+  const tabsContainer = document.getElementById('platformTabs');
+  if (!tabsContainer) return;
+  tabsContainer.querySelectorAll('.platform-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-platform') || 'all';
+      if (target === currentBvTab) return;
+      // 先把当前 Tab 的 UI 状态写回内存（避免切换丢失未保存的修改）
+      collectButtonVisibilityFromUI();
+      currentBvTab = target;
+      // 更新 active 样式
+      tabsContainer.querySelectorAll('.platform-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      // 用新 Tab 的配置重新渲染面板
+      renderButtonVisibilityForTab(currentBvTab);
+    });
+  });
+}
+
+/**
+ * 为 5 个按钮可见性 checkbox 绑定 change 事件（变更即写回 storage 并通知 content.js）
+ */
+function bindButtonVisibilityEvents() {
+  for (const field of BV_FIELDS) {
+    const el = document.getElementById(BV_BTN_IDS[field]);
+    if (!el) continue;
+    el.addEventListener('change', () => {
+      persistButtonVisibilityChange();
+    });
+  }
+}
+
 // ========== ZK 笔记元索引设置 ==========
 
 /**
@@ -253,6 +446,22 @@ function loadSettings() {
     document.getElementById('customSource').value = result.customSource || '';
     document.getElementById('fileNameTemplate').value = result.fileNameTemplate || DEFAULT_SETTINGS.fileNameTemplate;
     document.getElementById('showRoundButtons').checked = result.showRoundButtons !== undefined ? result.showRoundButtons : DEFAULT_SETTINGS.showRoundButtons;
+    document.getElementById('aiOrganizeEnabled').checked = result.aiOrganizeEnabled !== undefined ? result.aiOrganizeEnabled : DEFAULT_SETTINGS.aiOrganizeEnabled;
+
+    // 加载按钮可见性按平台配置（补齐缺失字段）
+    stateButtonVisibility = normalizeButtonVisibility(result.buttonVisibility);
+    // 若 storage 中原本没有 buttonVisibility 或不完整，立即回写一次以保证下次读取为完整结构
+    const bvRaw = result.buttonVisibility;
+    const isIncomplete = !bvRaw || typeof bvRaw !== 'object' ||
+      getAllPlatformKeys().some(p => {
+        const src = bvRaw[p];
+        if (!src || typeof src !== 'object') return true;
+        return BV_FIELDS.some(f => typeof src[f] !== 'boolean');
+      });
+    if (isIncomplete) {
+      chrome.storage.local.set({ buttonVisibility: stateButtonVisibility });
+    }
+    renderButtonVisibilityForTab(currentBvTab);
 
     // ZK 设置加载
     document.getElementById('zkEnabled').checked = result.zkEnabled !== undefined ? result.zkEnabled : DEFAULT_SETTINGS.zkEnabled;
@@ -288,6 +497,9 @@ function saveSettings() {
     customSource: document.getElementById('customSource').value.trim(),
     fileNameTemplate: document.getElementById('fileNameTemplate').value.trim() || DEFAULT_SETTINGS.fileNameTemplate,
     showRoundButtons: document.getElementById('showRoundButtons').checked,
+    aiOrganizeEnabled: document.getElementById('aiOrganizeEnabled').checked,
+    // 按钮可见性按平台配置：从当前 UI 收集并写回完整结构
+    buttonVisibility: collectButtonVisibilityForSave(),
     // ZK 设置保存
     zkEnabled: document.getElementById('zkEnabled').checked,
     zkAuthor: document.getElementById('zkAuthor').value.trim() || DEFAULT_SETTINGS.zkAuthor,
@@ -552,6 +764,8 @@ async function handleLongContentSave(fileName, vaultName, autoTrigger = false) {
 document.addEventListener('DOMContentLoaded', () => {
   applyI18n();
   loadSettings();
+  bindPlatformTabs();
+  bindButtonVisibilityEvents();
   initVaultFolderUI();
   checkPendingExport();
   initTabAuthFlow();
@@ -584,6 +798,12 @@ document.getElementById('selectFolderBtn').addEventListener('click', handleSelec
 document.getElementById('showRoundButtons').addEventListener('change', () => {
   // 立即保存此设置项
   chrome.storage.local.set({ showRoundButtons: document.getElementById('showRoundButtons').checked });
+  notifyContentScript('TOGGLE_ROUND_BUTTONS');
+});
+
+// AI 整理按钮开关变更时即时保存并通知 content.js 重新应用显隐
+document.getElementById('aiOrganizeEnabled').addEventListener('change', () => {
+  chrome.storage.local.set({ aiOrganizeEnabled: document.getElementById('aiOrganizeEnabled').checked });
   notifyContentScript('TOGGLE_ROUND_BUTTONS');
 });
 

@@ -1,15 +1,15 @@
 {
   "extName": {
-    "message": "AIchat2doc"
+    "message": "Gourd"
   },
   "extTitle": {
-    "message": "AIchat2doc Settings"
+    "message": "Gourd Settings"
   },
   "extDescription": {
     "message": "Export AI conversations to Markdown documents and save to Obsidian"
   },
   "settingsTitle": {
-    "message": "AIchat2doc Settings"
+    "message": "Gourd Settings"
   },
   "vaultNameLabel": {
     "message": "Obsidian Vault Name"
@@ -286,5 +286,99 @@
   },
   "zkPreviewLabel": {
     "message": "Frontmatter Preview:"
+  },
+  "aiOrganize": {
+    "message": "AI Organize"
+  },
+  "aiOrganizeTitle": {
+    "message": "AI Organize & Save"
+  },
+  "aiProcessing": {
+    "message": "AI is organizing the conversation..."
+  },
+  "aiDownloadingModel": {
+    "message": "Downloading AI model $PROGRESS$...",
+    "placeholders": {
+      "PROGRESS": {
+        "content": "$1",
+        "example": "50%"
+      }
+    }
+  },
+  "aiSummarizing": {
+    "message": "Organizing $K$/$N$...",
+    "placeholders": {
+      "K": {
+        "content": "$1",
+        "example": "2"
+      },
+      "N": {
+        "content": "$2",
+        "example": "5"
+      }
+    }
+  },
+  "aiResultReady": {
+    "message": "AI Organization Complete"
+  },
+  "aiPreviewHint": {
+    "message": "Edit the content below, then choose Save to Obsidian or Download."
+  },
+  "aiSummaryHeading": {
+    "message": "AI Summary"
+  },
+  "aiKeyPointsHeading": {
+    "message": "Key Points"
+  },
+  "aiOriginalHeading": {
+    "message": "Full Conversation"
+  },
+  "aiUnavailable": {
+    "message": "Built-in AI Unavailable"
+  },
+  "aiUnavailableDesc": {
+    "message": "The built-in AI model is not enabled in this browser. Requires Chrome/Edge 138+ with the on-device model downloaded. You can use standard export instead."
+  },
+  "aiError": {
+    "message": "AI organization failed. Please retry or use standard export."
+  },
+  "aiDirectExport": {
+    "message": "Use standard export"
+  },
+  "copyToClipboard": {
+    "message": "Copy"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "aiOrganizeEnabledLabel": {
+    "message": "Show AI Organize button in action bar"
+  },
+  "aiOrganizeEnabledHint": {
+    "message": "Show the AI Organize button in each AI response action bar (requires Chrome/Edge built-in AI)"
+  },
+  "buttonVisibilitySection": {
+    "message": "Button Visibility"
+  },
+  "buttonVisibilityHint": {
+    "message": "Click a platform tab to configure its buttons independently"
+  },
+  "buttonVisibilityAllTab": {
+    "message": "All Platforms"
+  },
+  "btnSaveObsidian": {
+    "message": "Save to Obsidian"
+  },
+  "btnDownloadMd": {
+    "message": "Download as Markdown"
+  },
+  "btnSaveAll": {
+    "message": "Save All Conversations"
+  },
+  "btnDownloadAll": {
+    "message": "Download All Conversations"
+  },
+  "btnAiOrganize": {
+    "message": "AI Organize"
   }
 }

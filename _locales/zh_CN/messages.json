@@ -1,15 +1,15 @@
 {
   "extName": {
-    "message": "AIchat2doc"
+    "message": "Gourd"
   },
   "extTitle": {
-    "message": "AIchat2doc 设置"
+    "message": "Gourd 设置"
   },
   "extDescription": {
     "message": "将 AI 对话导出为 Markdown 文档并保存到 Obsidian"
   },
   "settingsTitle": {
-    "message": "AIchat2doc 设置"
+    "message": "Gourd 设置"
   },
   "vaultNameLabel": {
     "message": "Obsidian 库名称"
@@ -286,5 +286,99 @@
   },
   "zkPreviewLabel": {
     "message": "Frontmatter 预览："
+  },
+  "aiOrganize": {
+    "message": "AI整理"
+  },
+  "aiOrganizeTitle": {
+    "message": "AI 智能整理并保存"
+  },
+  "aiProcessing": {
+    "message": "AI 正在整理对话..."
+  },
+  "aiDownloadingModel": {
+    "message": "正在下载 AI 模型 $PROGRESS$...",
+    "placeholders": {
+      "PROGRESS": {
+        "content": "$1",
+        "example": "50%"
+      }
+    }
+  },
+  "aiSummarizing": {
+    "message": "正在整理 $K$/$N$...",
+    "placeholders": {
+      "K": {
+        "content": "$1",
+        "example": "2"
+      },
+      "N": {
+        "content": "$2",
+        "example": "5"
+      }
+    }
+  },
+  "aiResultReady": {
+    "message": "AI 整理完成"
+  },
+  "aiPreviewHint": {
+    "message": "可编辑下方内容，然后选择保存到 Obsidian 或下载。"
+  },
+  "aiSummaryHeading": {
+    "message": "AI 摘要"
+  },
+  "aiKeyPointsHeading": {
+    "message": "关键点"
+  },
+  "aiOriginalHeading": {
+    "message": "完整对话"
+  },
+  "aiUnavailable": {
+    "message": "内置 AI 不可用"
+  },
+  "aiUnavailableDesc": {
+    "message": "当前浏览器未启用内置 AI 模型。需 Chrome/Edge 138+ 且已下载设备端模型。您可以改用普通导出。"
+  },
+  "aiError": {
+    "message": "AI 整理失败，请重试或改用普通导出。"
+  },
+  "aiDirectExport": {
+    "message": "改用普通导出"
+  },
+  "copyToClipboard": {
+    "message": "复制"
+  },
+  "cancel": {
+    "message": "取消"
+  },
+  "aiOrganizeEnabledLabel": {
+    "message": "在操作栏显示 AI 整理按钮"
+  },
+  "aiOrganizeEnabledHint": {
+    "message": "在每条 AI 回复的操作栏中显示 AI 整理按钮（需 Chrome/Edge 内置 AI 支持）"
+  },
+  "buttonVisibilitySection": {
+    "message": "按钮显示设置"
+  },
+  "buttonVisibilityHint": {
+    "message": "点击平台标签可单独配置该平台的按钮显示"
+  },
+  "buttonVisibilityAllTab": {
+    "message": "全部平台"
+  },
+  "btnSaveObsidian": {
+    "message": "保存到Obsidian"
+  },
+  "btnDownloadMd": {
+    "message": "下载为Markdown"
+  },
+  "btnSaveAll": {
+    "message": "保存全量对话"
+  },
+  "btnDownloadAll": {
+    "message": "下载全量对话"
+  },
+  "btnAiOrganize": {
+    "message": "AI整理"
   }
 }

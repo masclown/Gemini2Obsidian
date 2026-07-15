@@ -1,15 +1,15 @@
 {
   "extName": {
-    "message": "Gourd"
+    "message": "Calabash"
   },
   "extTitle": {
-    "message": "Gourd Settings"
+    "message": "Calabash Settings"
   },
   "extDescription": {
     "message": "Export AI conversations to Markdown documents and save to Obsidian"
   },
   "settingsTitle": {
-    "message": "Gourd Settings"
+    "message": "Calabash Settings"
   },
   "vaultNameLabel": {
     "message": "Obsidian Vault Name"

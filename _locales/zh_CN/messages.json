@@ -1,15 +1,15 @@
 {
   "extName": {
-    "message": "Gourd"
+    "message": "Calabash"
   },
   "extTitle": {
-    "message": "Gourd 设置"
+    "message": "Calabash 设置"
   },
   "extDescription": {
     "message": "将 AI 对话导出为 Markdown 文档并保存到 Obsidian"
   },
   "settingsTitle": {
-    "message": "Gourd 设置"
+    "message": "Calabash 设置"
   },
   "vaultNameLabel": {
     "message": "Obsidian 库名称"

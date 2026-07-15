@@ -5,7 +5,7 @@
  * @license GPL-3.0
  * @copyright 2026 unibox
  * 
- * Gourd - AI对话导出为Obsidian笔记
+ * Calabash - AI对话导出为Obsidian笔记
  */
 
 /**
@@ -1239,7 +1239,7 @@ function init() {
                                 contentEl.setAttribute('data-gourd-injected', 'true');
                             }
                         } catch (e) {
-                            console.error('Gourd Injection Error:', e);
+                            console.error('Calabash Injection Error:', e);
                         }
                     }
                 }
@@ -1309,7 +1309,7 @@ function startVisibilityGuard() {
             subtree: true
         });
     } catch (e) {
-        console.error('Gourd visibility guard failed:', e);
+        console.error('Calabash visibility guard failed:', e);
     }
 }
 // 尽早启动守护，覆盖所有 gourd 注入按钮（包括动态创建）
@@ -1573,7 +1573,7 @@ async function checkAIAvailability() {
         const status = await LanguageModel.availability();
         return status || 'unavailable';
     } catch (e) {
-        console.warn('Gourd: 内置 AI 可用性检测失败', e);
+        console.warn('Calabash: 内置 AI 可用性检测失败', e);
         return 'unsupported';
     }
 }
@@ -1731,7 +1731,7 @@ async function runAIOrganize(rawFullMd, settings) {
             isExtracting = false;
             return;
         }
-        console.error('Gourd AI 整理失败:', err);
+        console.error('Calabash AI 整理失败:', err);
         showAIErrorOverlay(rawFullMd, settings, (err && err.message) ? String(err.message) : '');
     }
 }
@@ -2105,7 +2105,7 @@ async function performSave(content, preFile, preVault) {
             }, (response) => {
                 // 如果后台成功直接通过已授权的 FSSA 句柄静默写入并唤起了客户端，则无需弹窗引导
                 if (response && response.status === 'success' && response.direct) {
-                    console.log('Gourd: 长对话后台静默直写成功');
+                    console.log('Calabash: 长对话后台静默直写成功');
                     resolve({ overlayTakenOver: false });
                     return;
                 }

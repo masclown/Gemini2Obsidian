@@ -6,7 +6,7 @@
  * @license GPL-3.0
  * @copyright 2026 unibox
  *
- * Gourd - AI对话导出为Obsidian笔记
+ * Calabash - AI对话导出为Obsidian笔记
  * Copyright (C) 2026 masclown
  */
 

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 弹出设置界面逻辑 - 加载/保存用户设置（含文件名自定义、FSSA 直写 Vault）
  * 支持 i18n 国际化，自动跟随浏览器语言
- * @version 0.2.2
+ * @version 0.3.0
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
@@ -603,7 +603,7 @@ async function handleSelectFolder() {
   } catch (err) {
     if (err.name !== 'AbortError') {
       console.error('选择文件夹失败:', err);
-      showStatus('选择文件夹失败', 'error');
+      showStatus(chrome.i18n.getMessage('selectFolderFailed') || '选择文件夹失败', 'error');
     }
   }
 }
@@ -621,7 +621,7 @@ async function handleSelectFolder() {
  * @param {boolean} autoTrigger - 是否为自动尝试模式。若是，仅查询权限，而不进行可能报错的交互式请求。
  * @returns {Promise<boolean>} 是否写入成功
  */
-async function writeToVault(content, fileName, autoTrigger = false) {
+async function writeToVault(content, fileName, autoTrigger = false, overrideRelativePath) {
   try {
     const dirHandle = await getHandle('vaultDir');
     if (!dirHandle) {
@@ -646,13 +646,14 @@ async function writeToVault(content, fileName, autoTrigger = false) {
       }
     }
 
-    // 获取相对路径设置并进入子文件夹
+    // 获取相对路径设置并进入子文件夹（优先使用调用方透传的路径，确保与 content.js 计算的 ZK 路径一致）
     const settings = await chrome.storage.local.get(['vaultRelativePath']);
+    const effectivePath = overrideRelativePath !== undefined ? overrideRelativePath : settings.vaultRelativePath;
     let targetDirHandle = dirHandle;
     
-    if (settings.vaultRelativePath) {
+    if (effectivePath) {
         // 将路径按 / 分割，过滤空字符串
-        const parts = settings.vaultRelativePath.split('/').filter(p => p.trim());
+        const parts = effectivePath.split('/').filter(p => p.trim());
         for (const part of parts) {
             // 逐级获取或创建子文件夹
             targetDirHandle = await targetDirHandle.getDirectoryHandle(part, { create: true });
@@ -676,13 +677,14 @@ async function writeToVault(content, fileName, autoTrigger = false) {
  * @param {string} vaultName - Vault 名称
  * @param {string} [fileName] - 文件名（不含扩展名），不传则仅打开 Vault
  */
-async function openObsidianNote(vaultName, fileName) {
+async function openObsidianNote(vaultName, fileName, overrideRelativePath) {
   const settings = await chrome.storage.local.get(['vaultRelativePath']);
+  const effectivePath = overrideRelativePath !== undefined ? overrideRelativePath : settings.vaultRelativePath;
   let url;
   if (fileName) {
     const noteName = fileName.replace(/\.md$/i, '');
     // 拼接相对路径
-    const relPath = settings.vaultRelativePath ? settings.vaultRelativePath + '/' : '';
+    const relPath = effectivePath ? effectivePath + '/' : '';
     const fullPath = relPath + noteName;
     // 按段编码路径，保留 '/' 作为目录分隔符不被编码为 %2F
     const encodedPath = fullPath.split('/').map(s => encodeURIComponent(s)).join('/');
@@ -716,13 +718,13 @@ async function handleLongContentSave(fileName, vaultName, autoTrigger = false) {
       }
       return false;
     }
-    const { content } = data.pendingExport;
+    const { content, vaultRelativePath } = data.pendingExport;
 
-    // 尝试 FSSA 直写
-    const written = await writeToVault(content, fileName, autoTrigger);
+    // 尝试 FSSA 直写（透传 content.js 计算并暂存的相对路径，确保 ZK 模式路径一致）
+    const written = await writeToVault(content, fileName, autoTrigger, vaultRelativePath);
     if (written) {
       // 写入成功：打开 Obsidian 中的笔记
-      await openObsidianNote(vaultName, fileName);
+      await openObsidianNote(vaultName, fileName, vaultRelativePath);
       if (!autoTrigger) {
         setActionStatus(false, 'longContentSaved');
       }
@@ -927,7 +929,7 @@ async function checkPendingExport() {
       // 自动保存失败（通常是需要授权），改变全量导出按钮的状态，引导用户点击以触发权限和保存
       const saveBtn = document.getElementById('saveAllChatBtn');
       const btnText = saveBtn.querySelector('span');
-      if (btnText) btnText.textContent = "完成保存到 Obsidian";
+      if (btnText) btnText.textContent = chrome.i18n.getMessage('finishSaveToObsidian') || "完成保存到 Obsidian";
       saveBtn.classList.add('pulse-animation');
 
       // 同时禁用下载按钮，防止用户通过下载按钮触发新的流程导致重复
@@ -974,15 +976,27 @@ async function initTabAuthFlow() {
   // 获取当前的文件夹设置并配置文案与提示
   chrome.storage.local.get(['vaultFolderName'], (res) => {
     const hasFolder = !!res.vaultFolderName;
-    const clickTip = `<br><span style="font-size: 11px; opacity: 0.8; color: #a78bfa; display: block; margin-top: 8px;">💡 提示：点击窗口任意区域即可快速授权</span>`;
+    // 用独立元素追加提示，避免 innerHTML 拼接动态文件夹名（防御性）
+    const buildTip = () => {
+      const tip = document.createElement('span');
+      tip.style.cssText = 'font-size: 11px; opacity: 0.8; color: #a78bfa; display: block; margin-top: 8px;';
+      tip.textContent = chrome.i18n.getMessage('tabAuthClickTip') || '💡 提示：点击窗口任意区域即可快速授权';
+      return tip;
+    };
     if (hasFolder) {
-      if (tabAuthTitle) tabAuthTitle.textContent = "激活文件夹权限";
-      if (tabAuthDesc) tabAuthDesc.innerHTML = `对话过长，保存到 Obsidian 需要激活对文件夹 [${res.vaultFolderName}] 的写入授权。` + clickTip;
-      if (authBtn) authBtn.textContent = `激活并保存到 ${res.vaultFolderName}`;
+      if (tabAuthTitle) tabAuthTitle.textContent = chrome.i18n.getMessage('tabAuthTitleActivate') || "激活文件夹权限";
+      if (tabAuthDesc) {
+        tabAuthDesc.textContent = chrome.i18n.getMessage('tabAuthDescActivate', [res.vaultFolderName]) || `对话过长，保存到 Obsidian 需要激活对文件夹 [${res.vaultFolderName}] 的写入授权。`;
+        tabAuthDesc.appendChild(buildTip());
+      }
+      if (authBtn) authBtn.textContent = chrome.i18n.getMessage('tabAuthBtnActivate', [res.vaultFolderName]) || `激活并保存到 ${res.vaultFolderName}`;
     } else {
-      if (tabAuthTitle) tabAuthTitle.textContent = "授权 Obsidian 文件夹";
-      if (tabAuthDesc) tabAuthDesc.innerHTML = "对话内容过长超出链接限制，建议授权您的 Obsidian 库目录，以便一键直写保存。" + clickTip;
-      if (authBtn) authBtn.textContent = "选择并授权文件夹";
+      if (tabAuthTitle) tabAuthTitle.textContent = chrome.i18n.getMessage('tabAuthTitleAuthorize') || "授权 Obsidian 文件夹";
+      if (tabAuthDesc) {
+        tabAuthDesc.textContent = chrome.i18n.getMessage('tabAuthDescAuthorize') || "对话内容过长超出链接限制，建议授权您的 Obsidian 库目录，以便一键直写保存。";
+        tabAuthDesc.appendChild(buildTip());
+      }
+      if (authBtn) authBtn.textContent = chrome.i18n.getMessage('tabAuthBtnAuthorize') || "选择并授权文件夹";
     }
   });
 
@@ -990,11 +1004,13 @@ async function initTabAuthFlow() {
   async function triggerAuthFlow() {
     if (!authBtn || authBtn.disabled) return;
     authBtn.disabled = true;
-    authBtn.textContent = "正在授权...";
+    authBtn.textContent = chrome.i18n.getMessage('tabAuthorizing') || "正在授权...";
 
     const res = await chrome.storage.local.get(['vaultFolderName']);
     const hasFolder = !!res.vaultFolderName;
-    const originalBtnText = hasFolder ? `激活并保存到 ${res.vaultFolderName}` : "选择并授权文件夹";
+    const originalBtnText = hasFolder
+      ? (chrome.i18n.getMessage('tabAuthBtnActivate', [res.vaultFolderName]) || `激活并保存到 ${res.vaultFolderName}`)
+      : (chrome.i18n.getMessage('tabAuthBtnAuthorize') || "选择并授权文件夹");
 
     try {
       let dirHandle;
@@ -1004,7 +1020,7 @@ async function initTabAuthFlow() {
         if (dirHandle) {
           const perm = await dirHandle.requestPermission({ mode: 'readwrite' });
           if (perm !== 'granted') {
-            showStatus('权限被拒绝，无法保存', 'error');
+            showStatus(chrome.i18n.getMessage('tabAuthPermissionDenied') || '权限被拒绝，无法保存', 'error');
             authBtn.disabled = false;
             authBtn.textContent = originalBtnText;
             if (sourceTabId) {
@@ -1028,11 +1044,11 @@ async function initTabAuthFlow() {
       // 执行长对话保存
       const sessionData = await chrome.storage.session.get('pendingExport');
       if (sessionData.pendingExport) {
-        const { content, fileName, vaultName } = sessionData.pendingExport;
-        const written = await writeToVault(content, fileName, false);
+        const { content, fileName, vaultName, vaultRelativePath } = sessionData.pendingExport;
+        const written = await writeToVault(content, fileName, false, vaultRelativePath);
         if (written) {
           // 写入成功：打开 Obsidian 中的笔记
-          await openObsidianNote(vaultName, fileName);
+          await openObsidianNote(vaultName, fileName, vaultRelativePath);
           // 清除暂存
           await chrome.storage.session.remove('pendingExport');
           
@@ -1049,14 +1065,14 @@ async function initTabAuthFlow() {
           }
           
           // 视觉成功反馈，并延时自动关闭
-          authBtn.textContent = "保存成功！正在返回...";
+          authBtn.textContent = chrome.i18n.getMessage('tabAuthSaveSuccess') || "保存成功！正在返回...";
           authBtn.style.background = "#10b981"; // 绿色背景
           authBtn.style.boxShadow = "0 4px 15px rgba(16, 185, 129, 0.4)";
           setTimeout(() => {
             window.close();
           }, 1200);
         } else {
-          showStatus('写入文件夹失败，请重试', 'error');
+          showStatus(chrome.i18n.getMessage('tabAuthWriteFailed') || '写入文件夹失败，请重试', 'error');
           authBtn.disabled = false;
           authBtn.textContent = originalBtnText;
           if (sourceTabId) {
@@ -1064,7 +1080,7 @@ async function initTabAuthFlow() {
           }
         }
       } else {
-        showStatus('未找到待导出的对话内容', 'error');
+                showStatus(chrome.i18n.getMessage('tabAuthNoContent') || '未找到待导出的对话内容', 'error');
         authBtn.disabled = false;
         authBtn.textContent = originalBtnText;
         if (sourceTabId) {
@@ -1080,10 +1096,10 @@ async function initTabAuthFlow() {
       }
       if (err.name !== 'AbortError') {
         console.error('标签页授权保存失败:', err);
-        showStatus('授权或保存失败: ' + err.message, 'error');
+        showStatus(chrome.i18n.getMessage('tabAuthFailed', [err.message || '']) || ('授权或保存失败: ' + err.message), 'error');
       } else {
         // 用户取消了文件夹选择，不关闭窗口，仅显示提示
-        showStatus('授权已取消，请重新点击按钮选择文件夹', 'error');
+        showStatus(chrome.i18n.getMessage('tabAuthCancelled') || '授权已取消，请重新点击按钮选择文件夹', 'error');
       }
     }
   }
@@ -1126,14 +1142,14 @@ async function initTabAuthFlow() {
             chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_FINISHED' }).catch(() => {});
           }
           
-          fallbackLink.textContent = "已开始下载...";
+          fallbackLink.textContent = chrome.i18n.getMessage('tabAuthDownloadStarted') || "已开始下载...";
           fallbackLink.style.color = "#10b981";
           
           setTimeout(() => {
             window.close();
           }, 1200);
         } else {
-          showStatus('未找到待导出的对话内容', 'error');
+                  showStatus(chrome.i18n.getMessage('tabAuthNoContent') || '未找到待导出的对话内容', 'error');
         }
       } catch (err) {
         console.error('降级下载失败:', err);
@@ -1161,6 +1177,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     actionSafetyTimer = null;
     isActionInProgress = false;
     setActionStatus(false, 'saveSuccess');
+  } else if (message.action === 'EXTRACT_ABORTED') {
+    clearTimeout(actionSafetyTimer);
+    actionSafetyTimer = null;
+    isActionInProgress = false;
+    setActionStatus(false, 'statusCancelled');
   } else if (message.action === 'EXTRACT_FINISHED_LONG') {
     // 长内容已暂存，由 popup 处理 FSSA 写入或降级
     // 先尝试自动保存，如果已经获得授权则可以直接静默完成保存并关闭 popup
@@ -1180,7 +1201,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         isActionInProgress = false;
         const saveBtn = document.getElementById('saveAllChatBtn');
         const btnText = saveBtn.querySelector('span');
-        if (btnText) btnText.textContent = "完成保存到 Obsidian";
+        if (btnText) btnText.textContent = chrome.i18n.getMessage('finishSaveToObsidian') || "完成保存到 Obsidian";
         saveBtn.classList.add('pulse-animation');
 
         // 同时禁用下载按钮，防止用户通过下载按钮触发新的流程导致重复
@@ -1200,6 +1221,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     actionSafetyTimer = null;
     isActionInProgress = false;
     setActionStatus(false);
-    showStatus(chrome.i18n.getMessage(message.errorKey || 'noChatFound'), 'error');
+    const errKey = message.errorKey || 'noChatFound';
+    const errText = errKey === 'saveFailed'
+      ? chrome.i18n.getMessage('saveFailed', [message.errorMsg || ''])
+      : chrome.i18n.getMessage(errKey);
+    showStatus(errText, 'error');
   }
 });

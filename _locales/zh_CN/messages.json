@@ -380,5 +380,122 @@
   },
   "btnAiOrganize": {
     "message": "AI整理"
+  },
+  "overlaySaveSuccess": {
+    "message": "保存成功！已写入 Obsidian。"
+  },
+  "selectFolderFailed": {
+    "message": "选择文件夹失败"
+  },
+  "statusCancelled": {
+    "message": "已取消"
+  },
+  "finishSaveToObsidian": {
+    "message": "完成保存到 Obsidian"
+  },
+  "longReadyTitle": {
+    "message": "长对话保存就绪"
+  },
+  "longReadyDescFolder": {
+    "message": "对话较长，点一次即可重新激活文件夹 [$FOLDER$] 的授权并保存，之后同一浏览器会话无需再确认。",
+    "placeholders": {
+      "FOLDER": {
+        "content": "$1",
+        "example": "MyVault"
+      }
+    }
+  },
+  "longReadyDescNoFolder": {
+    "message": "对话较长，授权一次 Obsidian 库文件夹即可保存；授权后以后的长对话都会自动保存、无需再弹窗。"
+  },
+  "longActivateSaveBtn": {
+    "message": "一键激活授权并保存"
+  },
+  "longAuthSaveBtn": {
+    "message": "授权文件夹并保存"
+  },
+  "authAndSaveBtn": {
+    "message": "授权并保存"
+  },
+  "waitingAuth": {
+    "message": "正在等待授权完成..."
+  },
+  "downloadMdNote": {
+    "message": "直接下载 Markdown 笔记"
+  },
+  "downloadStartedTitle": {
+    "message": "已开始下载"
+  },
+  "downloadStartedDesc": {
+    "message": "长笔记已通过浏览器下载完成。"
+  },
+  "tabAuthTitleAuthorize": {
+    "message": "授权 Obsidian 文件夹"
+  },
+  "tabAuthTitleActivate": {
+    "message": "激活文件夹权限"
+  },
+  "tabAuthDescDefault": {
+    "message": "对话过长超出限制，需要授权 Obsidian 备份文件夹以完成一键直写保存。"
+  },
+  "tabAuthDescAuthorize": {
+    "message": "对话内容过长超出链接限制，建议授权您的 Obsidian 库目录，以便一键直写保存。"
+  },
+  "tabAuthDescActivate": {
+    "message": "对话过长，保存到 Obsidian 需要激活对文件夹 [$FOLDER$] 的写入授权。",
+    "placeholders": {
+      "FOLDER": {
+        "content": "$1",
+        "example": "MyVault"
+      }
+    }
+  },
+  "tabAuthBtnDefault": {
+    "message": "授权并完成保存"
+  },
+  "tabAuthBtnAuthorize": {
+    "message": "选择并授权文件夹"
+  },
+  "tabAuthBtnActivate": {
+    "message": "激活并保存到 $FOLDER$",
+    "placeholders": {
+      "FOLDER": {
+        "content": "$1",
+        "example": "MyVault"
+      }
+    }
+  },
+  "tabAuthClickTip": {
+    "message": "💡 提示：点击窗口任意区域即可快速授权"
+  },
+  "tabAuthorizing": {
+    "message": "正在授权..."
+  },
+  "tabAuthSaveSuccess": {
+    "message": "保存成功！正在返回..."
+  },
+  "tabAuthDownloadStarted": {
+    "message": "已开始下载..."
+  },
+  "tabAuthPermissionDenied": {
+    "message": "权限被拒绝，无法保存"
+  },
+  "tabAuthWriteFailed": {
+    "message": "写入文件夹失败，请重试"
+  },
+  "tabAuthNoContent": {
+    "message": "未找到待导出的对话内容"
+  },
+  "tabAuthCancelled": {
+    "message": "授权已取消，请重新点击按钮选择文件夹"
+  },
+  "tabAuthFailed": {
+    "message": "授权或保存失败：$ERROR$",
+    "placeholders": {
+      "ERROR": {
+        "content": "$1",
+        "example": "存储错误"
+      }
+    }
   }
 }

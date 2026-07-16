@@ -12,7 +12,7 @@
     - Qianwen
     - Minimax
 - 支持单轮对话提取，以及**全量对话（整个页面的所有问答记录）**的合并提取。
-- 点击按钮直接跳转到 Obsidian 并新建一条带时间戳的笔记（对于过长的全量对话，自动采用剪贴板接力机制避免系统限制）。
+- 点击按钮直接跳转到 Obsidian 并新建一条带时间戳的笔记（对于过长的全量对话，自动改用后台静默直写 Vault 或“暂存 + 一键授权”机制，绕过系统 URL 长度限制）。
 - 点击按钮直接下载md文件到本地。
 - 支持转换 Markdown 表格，且在表格前保留换行。
 - 自动清理提取内容中的干扰元素（如“导出到 Google 表格”或“复制”等附属按钮文本）。
@@ -26,9 +26,12 @@
 ### 项目结构
 - `manifest.json`: 浏览器插件的配置文件，配置权限等。
 - `content.js`: 核心业务逻辑，处理页面 DOM 侦听、元素提取、DOM 洗清以及触发写入到 Obsidian 的协议。
+- `background.js`: 后台 Service Worker，负责静默下载、Obsidian 协议跳转、长内容暂存与后台 FSSA 直写。
+- `popup.js` / `popup.html` / `popup.css`: 插件设置面板（库名/文件名/路径/i18n/按钮显隐/ZK 元索引）与全量对话保存的编排、进度反馈与授权流程。
 - `styles.css`: 相关样式文件。
 - `turndown.js`: 将 HTML 转化为 Markdown 的核心依赖库。
 - `turndown-plugin-gfm.js`: Turndown 的插件，专门用于处理 GitHub Flavored Markdown 语法（如表格支持）。
+- `tools/`: 开发与调试辅助脚本。其中 `platform-dom-diagnostic.js` 可在目标平台控制台注入，用于快速排查各平台 DOM 结构与选择器适配（平台改版时尤其有用）；`build_icons.js` / `extract_gourd_ico.ps1` 用于图标构建。
 
 ### 安装方式
 1. 下载最近版本，解压缩。

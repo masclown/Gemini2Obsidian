@@ -2,7 +2,7 @@
  * @fileoverview 后台脚本 - 处理静默下载、协议跳转与长内容暂存
  * 利用 chrome.downloads API 绕过页面端的用户激活限制
  * 利用 chrome.storage.session 暂存全量对话提取结果
- * @version 0.2.2
+ * @version 0.3.0
  */
 
 // 存储当前处于激活状态的授权小窗口信息，映射关系为 windowId -> sourceTabId
@@ -263,7 +263,7 @@ async function handleStoreExportContent(message, sender, sendResponse) {
   // 不再自动 openPopup：由触发方各自负责后续 UI（页面按钮→网页决策面板；popup 按钮→popup 内授权卡片），
   // 避免与网页决策面板同时弹出造成困惑。
   chrome.storage.session.set({
-    pendingExport: { content, fileName, vaultName }
+    pendingExport: { content, fileName, vaultName, vaultRelativePath }
   }, () => {
     // 转发给 popup（如已打开），通知长内容已就绪
     chrome.runtime.sendMessage({

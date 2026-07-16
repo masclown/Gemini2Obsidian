@@ -380,5 +380,122 @@
   },
   "btnAiOrganize": {
     "message": "AI Organize"
+  },
+  "overlaySaveSuccess": {
+    "message": "Saved! Written to Obsidian."
+  },
+  "selectFolderFailed": {
+    "message": "Failed to select folder"
+  },
+  "statusCancelled": {
+    "message": "Cancelled"
+  },
+  "finishSaveToObsidian": {
+    "message": "Complete Save to Obsidian"
+  },
+  "longReadyTitle": {
+    "message": "Long conversation ready"
+  },
+  "longReadyDescFolder": {
+    "message": "This conversation is long. Click once to re-activate write access to folder [$FOLDER$] and save; no further confirmation is needed in this browser session.",
+    "placeholders": {
+      "FOLDER": {
+        "content": "$1",
+        "example": "MyVault"
+      }
+    }
+  },
+  "longReadyDescNoFolder": {
+    "message": "This conversation is long. Authorize your Obsidian vault folder once to save; afterwards long conversations save automatically without prompts."
+  },
+  "longActivateSaveBtn": {
+    "message": "Activate & Save"
+  },
+  "longAuthSaveBtn": {
+    "message": "Authorize Folder & Save"
+  },
+  "authAndSaveBtn": {
+    "message": "Authorize & Save"
+  },
+  "waitingAuth": {
+    "message": "Waiting for authorization..."
+  },
+  "downloadMdNote": {
+    "message": "Download Markdown note directly"
+  },
+  "downloadStartedTitle": {
+    "message": "Download started"
+  },
+  "downloadStartedDesc": {
+    "message": "The long note has been downloaded via your browser."
+  },
+  "tabAuthTitleAuthorize": {
+    "message": "Authorize Obsidian Folder"
+  },
+  "tabAuthTitleActivate": {
+    "message": "Activate Folder Permission"
+  },
+  "tabAuthDescDefault": {
+    "message": "The conversation is too long. Authorize an Obsidian backup folder to complete one-click direct save."
+  },
+  "tabAuthDescAuthorize": {
+    "message": "The conversation exceeds the link length limit. We recommend authorizing your Obsidian vault directory for one-click direct save."
+  },
+  "tabAuthDescActivate": {
+    "message": "The conversation is long. Saving to Obsidian requires activating write access to folder [$FOLDER$].",
+    "placeholders": {
+      "FOLDER": {
+        "content": "$1",
+        "example": "MyVault"
+      }
+    }
+  },
+  "tabAuthBtnDefault": {
+    "message": "Authorize & Complete Save"
+  },
+  "tabAuthBtnAuthorize": {
+    "message": "Select & Authorize Folder"
+  },
+  "tabAuthBtnActivate": {
+    "message": "Activate & save to $FOLDER$",
+    "placeholders": {
+      "FOLDER": {
+        "content": "$1",
+        "example": "MyVault"
+      }
+    }
+  },
+  "tabAuthClickTip": {
+    "message": "💡 Tip: click anywhere in this window to authorize quickly"
+  },
+  "tabAuthorizing": {
+    "message": "Authorizing..."
+  },
+  "tabAuthSaveSuccess": {
+    "message": "Saved! Returning..."
+  },
+  "tabAuthDownloadStarted": {
+    "message": "Download started..."
+  },
+  "tabAuthPermissionDenied": {
+    "message": "Permission denied, cannot save"
+  },
+  "tabAuthWriteFailed": {
+    "message": "Failed to write to folder, please retry"
+  },
+  "tabAuthNoContent": {
+    "message": "No pending conversation content found"
+  },
+  "tabAuthCancelled": {
+    "message": "Authorization cancelled. Please click the button again to select a folder"
+  },
+  "tabAuthFailed": {
+    "message": "Authorization or save failed: $ERROR$",
+    "placeholders": {
+      "ERROR": {
+        "content": "$1",
+        "example": "storage error"
+      }
+    }
   }
 }

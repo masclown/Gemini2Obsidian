@@ -1,6 +1,6 @@
 /**
  * @fileoverview CSS
- * @version 0.0.21
+ * @version 0.3.0
  * @author masclown
  * @license GPL-3.0
  * @copyright 2026 unibox
@@ -62,24 +62,21 @@
 
 /* ========== Gemini 平台布局优化 ========== */
 /* 优化 Gemini 平台下的按钮栏容器布局，防止由于注入按钮和第三方插件（如 Voyager）导致按钮折行 */
-/* 同时强制操作栏始终可见，覆盖 Gemini 新版默认的 hover 才显示行为 */
-.buttons-container-v2,
-.actions-container-v2,
-[role="toolbar"].message-actions,
-.message-actions {
+/* 仅作用于确实注入了本扩展按钮的操作栏（:has），避免影响宿主其它操作栏的默认布局与 hover 行为 */
+.buttons-container-v2:has(.gourd-save-obsidian, .gourd-save-all, .gourd-ai-organize),
+.actions-container-v2:has(.gourd-save-obsidian, .gourd-save-all, .gourd-ai-organize),
+[role="toolbar"].message-actions:has(.gourd-save-obsidian, .gourd-save-all, .gourd-ai-organize),
+.message-actions:has(.gourd-save-obsidian, .gourd-save-all, .gourd-ai-organize) {
+    /* 仅保留防折行与“保持可见”这类最小必要覆盖，不再强制 max-width/width 以免挤压宿主布局 */
     flex-wrap: nowrap !important;
-    max-width: none !important;
-    width: auto !important;
-    /* 强制覆盖 Gemini 默认的 hover 显示机制，确保注入按钮始终可见 */
     opacity: 1 !important;
     visibility: visible !important;
     display: flex !important;
     pointer-events: auto !important;
 }
 
-/* 确保 AI 回复容器 footer 区域也保持可见且高度正常 */
-.response-container-footer,
-message-actions {
+/* 确保包含注入按钮的 AI 回复容器 footer 区域保持可见且高度正常 */
+.response-container-footer:has(.gourd-save-obsidian, .gourd-save-all, .gourd-ai-organize) {
     opacity: 1 !important;
     visibility: visible !important;
     height: auto !important;

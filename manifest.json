@@ -4,7 +4,6 @@
   "short_name": "Calabash",
   "version": "0.3.0",
   "default_locale": "zh_CN",
-  "description": "Calabash: Export AI conversations from popular web-based AI platforms to Markdown documents, with one-click saving to your Obsidian vault. (将 AI 对话一键导出为 Markdown 并保存到 Obsidian)",
   "permissions": [
     "storage",
     "clipboardWrite",

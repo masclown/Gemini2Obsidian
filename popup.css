@@ -593,6 +593,26 @@ body {
   animation: gourd-bar-stripes 1s linear infinite;
 }
 
+/* ========== 高级：手动指定库名称展开入口 ========== */
+.advanced-toggle {
+  display: inline-block;
+  font-size: 11px;
+  color: #a78bfa;
+  text-decoration: none;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.advanced-toggle:hover {
+  color: #c4b5fd;
+  opacity: 1;
+}
+
+/* 普通设置弹窗中隐藏 Tab 授权卡片（仅在 body.tab-auth-mode 下显示） */
+.tab-auth-card.hidden {
+  display: none !important;
+}
+
 /* ========== Tab 授权专用模式样式 ========== */
 body.tab-auth-mode {
   width: 100vw !important;
@@ -603,6 +623,8 @@ body.tab-auth-mode {
   justify-content: center !important;
   background: #111122 !important;
   overflow: hidden !important;
+  /* 点击窗口任意处即可快速授权（与提示文案一致） */
+  cursor: pointer !important;
 }
 
 body.tab-auth-mode .popup-container {

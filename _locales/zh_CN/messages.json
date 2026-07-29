@@ -18,7 +18,10 @@
     "message": "例如：Obsidian"
   },
   "vaultNameHint": {
-    "message": "对应 Obsidian 中打开的 Vault 名称"
+    "message": "对应 Obsidian 中打开的 Vault 名称；留空则使用所选文件夹名"
+  },
+  "vaultNameAdvancedToggle": {
+    "message": "高级：手动指定库名称"
   },
   "fileNameSection": {
     "message": "文件名设置"
@@ -207,7 +210,7 @@
     "message": "未发现可保存的对话内容。"
   },
   "vaultFolderLabel": {
-    "message": "Vault 文件夹（可选）"
+    "message": "Obsidian 库文件夹"
   },
   "vaultFolderHint": {
     "message": "授权一次 Obsidian Vault 文件夹后，长对话即可自动直写，无需再弹窗授权"
@@ -260,32 +263,35 @@
   "displaySection": {
     "message": "显示设置"
   },
-  "zkSectionTitle": {
-    "message": "ZK 笔记元索引"
+  "fmSectionTitle": {
+    "message": "笔记 Frontmatter（元数据）"
   },
-  "zkEnabledLabel": {
-    "message": "启用 ZK 笔记模式"
+  "fmEnabledLabel": {
+    "message": "为笔记添加 Frontmatter 元数据"
   },
-  "zkEnabledHint": {
-    "message": "启用后将自动添加 YAML Frontmatter、智能标签和 ZK 文件名格式"
+  "fmEnabledHint": {
+    "message": "为所有保存的笔记添加 YAML Frontmatter（作者/时间/类型/标签）"
   },
-  "zkAuthorLabel": {
+  "fmAuthorLabel": {
     "message": "作者名称"
   },
-  "zkNoteTypeLabel": {
+  "fmTypeLabel": {
     "message": "笔记类型 (type)"
   },
-  "zkNoteTypeHint": {
+  "fmTypeHint": {
     "message": "Frontmatter 中的 type 字段，默认为 note"
   },
-  "zkRelativePathLabel": {
-    "message": "ZK 保存子路径"
+  "fmTagsLabel": {
+    "message": "标签 (tags)"
   },
-  "zkRelativePathHint": {
-    "message": "笔记在 Vault 内的保存子目录（相对于已授权的 Vault 根文件夹）"
+  "fmTagsHint": {
+    "message": "多个标签用逗号分隔，{platform} 会替换为平台名"
   },
-  "zkPreviewLabel": {
+  "fmPreviewLabel": {
     "message": "Frontmatter 预览："
+  },
+  "fmSubfolderNote": {
+    "message": "保存子目录由上方「库内相对路径」决定"
   },
   "aiOrganize": {
     "message": "AI整理"
@@ -396,29 +402,11 @@
   "longReadyTitle": {
     "message": "长对话保存就绪"
   },
-  "longReadyDescFolder": {
-    "message": "对话较长，点一次即可重新激活文件夹 [$FOLDER$] 的授权并保存，之后同一浏览器会话无需再确认。",
-    "placeholders": {
-      "FOLDER": {
-        "content": "$1",
-        "example": "MyVault"
-      }
-    }
-  },
-  "longReadyDescNoFolder": {
-    "message": "对话较长，授权一次 Obsidian 库文件夹即可保存；授权后以后的长对话都会自动保存、无需再弹窗。"
-  },
-  "longActivateSaveBtn": {
-    "message": "一键激活授权并保存"
-  },
-  "longAuthSaveBtn": {
-    "message": "授权文件夹并保存"
-  },
-  "authAndSaveBtn": {
-    "message": "授权并保存"
-  },
   "waitingAuth": {
     "message": "正在等待授权完成..."
+  },
+  "waitingAuthTip": {
+    "message": "已弹出授权小窗，请在其中点击任意处完成授权。授权后长对话会自动保存。"
   },
   "downloadMdNote": {
     "message": "直接下载 Markdown 笔记"

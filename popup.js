@@ -32,11 +32,12 @@ const DEFAULT_SETTINGS = {
     qianwen:   { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true },
     minimax:   { saveObsidian: true, downloadMd: true, saveAll: true, downloadAll: true, aiOrganize: true }
   },
-  // ===== ZK 笔记元索引设置（与 content.js DEFAULT_SETTINGS 保持同步）=====
-  zkEnabled: false,
-  zkAuthor: 'Watchin',
-  zkRelativePath: 'ZK卡片',
-  zkNoteType: 'note'
+  // ===== 笔记 Frontmatter（元数据）设置（与 content.js DEFAULT_SETTINGS 保持同步）=====
+  // Frontmatter 为所有笔记通用的可选元数据；保存子目录由 vaultRelativePath 决定
+  frontmatterEnabled: false,
+  frontmatterAuthor: '',
+  frontmatterType: 'note',
+  frontmatterTags: '工具/{platform}'
 };
 
 /** 按钮可见性字段定义 */
@@ -139,14 +140,6 @@ function generatePreview() {
     title: chrome.i18n.getMessage('sampleTitle') || '关于AI的探讨'
   };
 
-  // ZK 模式下使用专用文件名格式预览
-  const zkEnabledEl = document.getElementById('zkEnabled');
-  if (zkEnabledEl && zkEnabledEl.checked) {
-    const zkTs = `${vars.YYYY}${vars.MM}${vars.DD}${vars.HH}${vars.mm}`;
-    const zkTitle = vars.title.length > 20 ? vars.title.substring(0, 20) : vars.title;
-    return `${zkTs}-${zkTitle}`;
-  }
-
   const mode = document.getElementById('fileNameMode').value;
 
   if (mode === 'template') {
@@ -192,14 +185,8 @@ async function updatePreview() {
     const pathText = document.getElementById('savePathPreview');
     
     if (res.vaultFolderName) {
-      // ZK 模式下使用 zkRelativePath，否则使用常规 vaultRelativePath
-      const zkEnabledEl = document.getElementById('zkEnabled');
-      let relPath;
-      if (zkEnabledEl && zkEnabledEl.checked) {
-        relPath = document.getElementById('zkRelativePath').value.trim().replace(/^\/+|\/+$/g, '');
-      } else {
-        relPath = document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, '');
-      }
+      // 路径统一使用「库内相对路径」（ZK 模式不再单独覆盖）
+      const relPath = document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, '');
       // 拼接一个更像“绝对路径”的字符串，由授权的根文件夹开始
       const fullPath = '/' + [res.vaultFolderName, relPath, fileName + '.md']
         .filter(p => p)
@@ -398,123 +385,170 @@ function bindButtonVisibilityEvents() {
   }
 }
 
-// ========== ZK 笔记元索引设置 ==========
+// ========== 笔记 Frontmatter（元数据）设置 ==========
 
 /**
- * 根据 ZK 总开关状态显示/隐藏 ZK 详细设置区
+ * 根据全局“在操作栏显示 AI 整理按钮”开关，联动显示/隐藏「按钮显示设置」中的“AI整理”行
  */
-function toggleZKSettings() {
-  const enabled = document.getElementById('zkEnabled').checked;
-  const detail = document.getElementById('zkDetailSettings');
+function syncAiOrganizeRowVisibility() {
+  const enabledEl = document.getElementById('aiOrganizeEnabled');
+  const row = document.getElementById('bvRowAiOrganize');
+  if (row && enabledEl) row.style.display = enabledEl.checked ? '' : 'none';
+}
+
+/**
+ * 根据 Frontmatter 总开关状态显示/隐藏详细设置区
+ */
+function toggleFrontmatterSettings() {
+  const enabled = document.getElementById('frontmatterEnabled').checked;
+  const detail = document.getElementById('frontmatterDetailSettings');
   if (detail) detail.style.display = enabled ? 'block' : 'none';
-  updateZKFrontmatterPreview();
+  updateFrontmatterPreview();
   updatePreview();
 }
 
 /**
- * 更新 Frontmatter 预览区显示
+ * 更新 Frontmatter 预览区显示（样例平台 Gemini；作者为空则省略 author 行）
  */
-function updateZKFrontmatterPreview() {
-  const previewEl = document.getElementById('zkFrontmatterPreview');
+function updateFrontmatterPreview() {
+  const previewEl = document.getElementById('frontmatterPreview');
   if (!previewEl) return;
-  const enabled = document.getElementById('zkEnabled').checked;
+  const enabled = document.getElementById('frontmatterEnabled').checked;
   if (!enabled) {
-    previewEl.textContent = '(ZK 模式未启用)';
+    previewEl.textContent = '(未启用 Frontmatter)';
     return;
   }
-  const author = document.getElementById('zkAuthor').value.trim() || 'Watchin';
-  const noteType = document.getElementById('zkNoteType').value.trim() || 'note';
+  const author = document.getElementById('frontmatterAuthor').value.trim();
+  const noteType = document.getElementById('frontmatterType').value.trim() || 'note';
+  const tagsTemplate = document.getElementById('frontmatterTags').value || '';
+  const tags = tagsTemplate
+    .split(/[,\n]/)
+    .map(t => t.trim().replace(/\{platform\}/g, 'Gemini'))
+    .filter(t => t.length > 0);
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  previewEl.textContent = `---\nauthor: ${author}\ncreated_at: ${dateStr}\nupdated_at: ${dateStr}\ntype: ${noteType}\ntags:\n  - 工具/Gemini\n---`;
+  const authorLine = author ? `author: ${author}\n` : '';
+  const tagsStr = tags.length ? ('tags:\n' + tags.map(t => `  - ${t}`).join('\n')) : 'tags: []';
+  previewEl.textContent = `---\n${authorLine}created_at: ${dateStr}\nupdated_at: ${dateStr}\ntype: ${noteType}\n${tagsStr}\n---`;
 }
 
 // ========== 设置加载/保存 ==========
 
 /**
- * 从 chrome.storage.local 加载设置并填充到表单
+ * 从 chrome.storage.local 加载设置并填充到表单（返回 Promise 以便与 initVaultFolderUI 串行）
  */
 function loadSettings() {
-  chrome.storage.local.get(DEFAULT_SETTINGS, (result) => {
-    document.getElementById('vaultName').value = result.vaultName || DEFAULT_SETTINGS.vaultName;
-    document.getElementById('vaultRelativePath').value = result.vaultRelativePath || '';
-    document.getElementById('fileNameMode').value = result.fileNameMode || DEFAULT_SETTINGS.fileNameMode;
-    document.getElementById('timestampFormat').value = result.timestampFormat || DEFAULT_SETTINGS.timestampFormat;
-    document.getElementById('separator').value = result.separator !== undefined ? result.separator : DEFAULT_SETTINGS.separator;
-    document.getElementById('sourceMode').value = result.sourceMode || DEFAULT_SETTINGS.sourceMode;
-    document.getElementById('customSource').value = result.customSource || '';
-    document.getElementById('fileNameTemplate').value = result.fileNameTemplate || DEFAULT_SETTINGS.fileNameTemplate;
-    document.getElementById('showRoundButtons').checked = result.showRoundButtons !== undefined ? result.showRoundButtons : DEFAULT_SETTINGS.showRoundButtons;
-    document.getElementById('aiOrganizeEnabled').checked = result.aiOrganizeEnabled !== undefined ? result.aiOrganizeEnabled : DEFAULT_SETTINGS.aiOrganizeEnabled;
+  return new Promise((resolve) => {
+    // 用 null 读取实际存储的全部键，以便区分“未存储”与“默认值”，并做遗留 zk* 归一
+    chrome.storage.local.get(null, (raw) => {
+      const result = { ...DEFAULT_SETTINGS, ...raw };
+      if (raw && raw.frontmatterEnabled === undefined) {
+        if (raw.zkEnabled !== undefined) result.frontmatterEnabled = raw.zkEnabled;
+        if (raw.zkAuthor !== undefined) result.frontmatterAuthor = raw.zkAuthor;
+        if (raw.zkNoteType !== undefined) result.frontmatterType = raw.zkNoteType;
+        if (raw.zkEnabled === true && raw.zkRelativePath && !raw.vaultRelativePath) {
+          result.vaultRelativePath = raw.zkRelativePath;
+        }
+      }
 
-    // 加载按钮可见性按平台配置（补齐缺失字段）
-    stateButtonVisibility = normalizeButtonVisibility(result.buttonVisibility);
-    // 若 storage 中原本没有 buttonVisibility 或不完整，立即回写一次以保证下次读取为完整结构
-    const bvRaw = result.buttonVisibility;
-    const isIncomplete = !bvRaw || typeof bvRaw !== 'object' ||
-      getAllPlatformKeys().some(p => {
-        const src = bvRaw[p];
-        if (!src || typeof src !== 'object') return true;
-        return BV_FIELDS.some(f => typeof src[f] !== 'boolean');
-      });
-    if (isIncomplete) {
-      chrome.storage.local.set({ buttonVisibility: stateButtonVisibility });
-    }
-    renderButtonVisibilityForTab(currentBvTab);
+      document.getElementById('vaultName').value = result.vaultName || '';
+      document.getElementById('vaultRelativePath').value = result.vaultRelativePath || '';
+      document.getElementById('fileNameMode').value = result.fileNameMode || DEFAULT_SETTINGS.fileNameMode;
+      document.getElementById('timestampFormat').value = result.timestampFormat || DEFAULT_SETTINGS.timestampFormat;
+      document.getElementById('separator').value = result.separator !== undefined ? result.separator : DEFAULT_SETTINGS.separator;
+      document.getElementById('sourceMode').value = result.sourceMode || DEFAULT_SETTINGS.sourceMode;
+      document.getElementById('customSource').value = result.customSource || '';
+      document.getElementById('fileNameTemplate').value = result.fileNameTemplate || DEFAULT_SETTINGS.fileNameTemplate;
+      document.getElementById('showRoundButtons').checked = result.showRoundButtons !== undefined ? result.showRoundButtons : DEFAULT_SETTINGS.showRoundButtons;
+      document.getElementById('aiOrganizeEnabled').checked = result.aiOrganizeEnabled !== undefined ? result.aiOrganizeEnabled : DEFAULT_SETTINGS.aiOrganizeEnabled;
 
-    // ZK 设置加载
-    document.getElementById('zkEnabled').checked = result.zkEnabled !== undefined ? result.zkEnabled : DEFAULT_SETTINGS.zkEnabled;
-    document.getElementById('zkAuthor').value = result.zkAuthor || DEFAULT_SETTINGS.zkAuthor;
-    document.getElementById('zkRelativePath').value = result.zkRelativePath || DEFAULT_SETTINGS.zkRelativePath;
-    document.getElementById('zkNoteType').value = result.zkNoteType || DEFAULT_SETTINGS.zkNoteType;
-    toggleZKSettings();
+      // W4：历史手动库名（非默认值）视为“手动指定”，避免选文件夹时被自动派生覆盖
+      if (result.vaultName && result.vaultName !== DEFAULT_SETTINGS.vaultName) {
+        const vg = document.getElementById('vaultNameGroup');
+        if (vg) vg.dataset.userExpanded = '1';
+      }
 
-    toggleFileNameMode();
-    toggleSourceMode();
-    updatePreview();
+      // 加载按钮可见性按平台配置（补齐缺失字段）
+      stateButtonVisibility = normalizeButtonVisibility(result.buttonVisibility);
+      const bvRaw = result.buttonVisibility;
+      const isIncomplete = !bvRaw || typeof bvRaw !== 'object' ||
+        getAllPlatformKeys().some(p => {
+          const src = bvRaw[p];
+          if (!src || typeof src !== 'object') return true;
+          return BV_FIELDS.some(f => typeof src[f] !== 'boolean');
+        });
+      if (isIncomplete) {
+        chrome.storage.local.set({ buttonVisibility: stateButtonVisibility });
+      }
+      renderButtonVisibilityForTab(currentBvTab);
+
+      // Frontmatter 设置加载
+      document.getElementById('frontmatterEnabled').checked = result.frontmatterEnabled !== undefined ? result.frontmatterEnabled : DEFAULT_SETTINGS.frontmatterEnabled;
+      document.getElementById('frontmatterAuthor').value = result.frontmatterAuthor || '';
+      document.getElementById('frontmatterType').value = result.frontmatterType || DEFAULT_SETTINGS.frontmatterType;
+      document.getElementById('frontmatterTags').value = result.frontmatterTags !== undefined ? result.frontmatterTags : DEFAULT_SETTINGS.frontmatterTags;
+      toggleFrontmatterSettings();
+
+      toggleFileNameMode();
+      toggleSourceMode();
+      syncAiOrganizeRowVisibility();
+      updatePreview();
+      resolve();
+    });
   });
 }
+
+/** 保存防重入锁 */
+let isSaving = false;
 
 /**
  * 将表单中的设置保存到 chrome.storage.local
  */
 function saveSettings() {
-  const vaultName = document.getElementById('vaultName').value.trim();
+  if (isSaving) return;          // W9：防重入，避免连点产生并发写入/状态覆盖
+  isSaving = true;
+  const vaultNameInput = document.getElementById('vaultName').value.trim();
 
-  if (!vaultName) {
-    showStatus(chrome.i18n.getMessage('vaultNameRequired'), 'error');
-    return;
-  }
-
-  const settings = {
-    vaultName,
-    vaultRelativePath: document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, ''), // 去除首尾斜杠
-    fileNameMode: document.getElementById('fileNameMode').value,
-    timestampFormat: document.getElementById('timestampFormat').value,
-    separator: document.getElementById('separator').value,
-    sourceMode: document.getElementById('sourceMode').value,
-    customSource: document.getElementById('customSource').value.trim(),
-    fileNameTemplate: document.getElementById('fileNameTemplate').value.trim() || DEFAULT_SETTINGS.fileNameTemplate,
-    showRoundButtons: document.getElementById('showRoundButtons').checked,
-    aiOrganizeEnabled: document.getElementById('aiOrganizeEnabled').checked,
-    // 按钮可见性按平台配置：从当前 UI 收集并写回完整结构
-    buttonVisibility: collectButtonVisibilityForSave(),
-    // ZK 设置保存
-    zkEnabled: document.getElementById('zkEnabled').checked,
-    zkAuthor: document.getElementById('zkAuthor').value.trim() || DEFAULT_SETTINGS.zkAuthor,
-    zkRelativePath: document.getElementById('zkRelativePath').value.trim() || DEFAULT_SETTINGS.zkRelativePath,
-    zkNoteType: document.getElementById('zkNoteType').value.trim() || DEFAULT_SETTINGS.zkNoteType
-  };
-
-  chrome.storage.local.set(settings, () => {
-    if (chrome.runtime.lastError) {
-      showStatus(chrome.i18n.getMessage('saveFailed', [chrome.runtime.lastError.message]), 'error');
-    } else {
-      showStatus(chrome.i18n.getMessage('saveSuccess'), 'success');
-      // 通知当前标签页的 content.js 更新 per-round 按钮显示
-      notifyContentScript('TOGGLE_ROUND_BUTTONS');
+  // 库名称留空时，回退为已选文件夹名（合并后的统一“Obsidian 库”）
+  chrome.storage.local.get(['vaultFolderName'], (res) => {
+    const vaultName = vaultNameInput || res.vaultFolderName || '';
+    if (!vaultName) {
+      showStatus(chrome.i18n.getMessage('vaultNameRequired'), 'error');
+      isSaving = false;
+      return;
     }
+
+    const settings = {
+      vaultName,
+      vaultRelativePath: document.getElementById('vaultRelativePath').value.trim().replace(/^\/+|\/+$/g, ''), // 去除首尾斜杠
+      fileNameMode: document.getElementById('fileNameMode').value,
+      timestampFormat: document.getElementById('timestampFormat').value,
+      separator: document.getElementById('separator').value,
+      sourceMode: document.getElementById('sourceMode').value,
+      customSource: document.getElementById('customSource').value.trim(),
+      fileNameTemplate: document.getElementById('fileNameTemplate').value.trim() || DEFAULT_SETTINGS.fileNameTemplate,
+      showRoundButtons: document.getElementById('showRoundButtons').checked,
+      aiOrganizeEnabled: document.getElementById('aiOrganizeEnabled').checked,
+      // 按钮可见性按平台配置：从当前 UI 收集并写回完整结构
+      buttonVisibility: collectButtonVisibilityForSave(),
+      // Frontmatter 设置保存（通用元数据）
+      frontmatterEnabled: document.getElementById('frontmatterEnabled').checked,
+      frontmatterAuthor: document.getElementById('frontmatterAuthor').value.trim(),
+      frontmatterType: document.getElementById('frontmatterType').value.trim() || DEFAULT_SETTINGS.frontmatterType,
+      frontmatterTags: document.getElementById('frontmatterTags').value.trim()
+    };
+
+    chrome.storage.local.set(settings, () => {
+      isSaving = false;
+      if (chrome.runtime.lastError) {
+        showStatus(chrome.i18n.getMessage('saveFailed', [chrome.runtime.lastError.message]), 'error');
+      } else {
+        showStatus(chrome.i18n.getMessage('saveSuccess'), 'success');
+        // 通知当前标签页的 content.js 更新 per-round 按钮显示
+        notifyContentScript('TOGGLE_ROUND_BUTTONS');
+      }
+    });
   });
 }
 
@@ -556,9 +590,15 @@ async function initVaultFolderUI() {
     const handle = await getHandle('vaultDir');
     if (handle) {
       updateFolderStatus(handle.name, true);
+      // 已授权文件夹：若库名称为空，则默认由文件夹名派生
+      const vaultNameEl = document.getElementById('vaultName');
+      if (vaultNameEl && !vaultNameEl.value.trim()) vaultNameEl.value = handle.name;
+    } else {
+      updateFolderStatus('', false);
     }
   } catch {
     // IndexedDB 不可用或无保存的句柄
+    updateFolderStatus('', false);
   }
 }
 
@@ -569,15 +609,17 @@ async function initVaultFolderUI() {
  */
 function updateFolderStatus(folderName, active) {
   const statusEl = document.getElementById('vaultFolderStatus');
-  const pathGroup = document.getElementById('relativePathGroup');
+  const vaultNameGroup = document.getElementById('vaultNameGroup');
   if (active) {
     statusEl.textContent = chrome.i18n.getMessage('folderSelected', [folderName]) || `已选择：${folderName}`;
     statusEl.classList.add('active');
-    if (pathGroup) pathGroup.style.display = 'block';
+    // 已选文件夹：库名默认由文件夹名派生，手动指定项默认收起（可通过“高级”展开）
+    if (vaultNameGroup && !vaultNameGroup.dataset.userExpanded) vaultNameGroup.style.display = 'none';
   } else {
     statusEl.textContent = chrome.i18n.getMessage('folderNotSelected') || '未选择（长对话将下载为文件）';
     statusEl.classList.remove('active');
-    if (pathGroup) pathGroup.style.display = 'none';
+    // 未选文件夹：obsidian:// 跳转需要库名称，展开手动指定项
+    if (vaultNameGroup) vaultNameGroup.style.display = 'block';
   }
 }
 
@@ -594,11 +636,19 @@ async function handleSelectFolder() {
     await storeHandle('vaultDir', dirHandle);
     
     // 同步到 storage，以便 content.js 知道可以走 FSSA 路径
-    chrome.storage.local.set({ 
-      vaultFolderName: dirHandle.name 
-    });
+    const patch = { vaultFolderName: dirHandle.name };
+    // 库名称默认由所选文件夹名派生（未手动指定时）
+    const vaultNameEl = document.getElementById('vaultName');
+    const vaultNameGroup = document.getElementById('vaultNameGroup');
+    const manuallySpecified = vaultNameGroup && vaultNameGroup.dataset.userExpanded && vaultNameEl && vaultNameEl.value.trim();
+    if (!manuallySpecified) {
+      patch.vaultName = dirHandle.name;
+      if (vaultNameEl) vaultNameEl.value = dirHandle.name;
+    }
+    chrome.storage.local.set(patch);
     
     updateFolderStatus(dirHandle.name, true);
+    updatePreview();
     showStatus(chrome.i18n.getMessage('saveSuccess'), 'success');
   } catch (err) {
     if (err.name !== 'AbortError') {
@@ -763,11 +813,12 @@ async function handleLongContentSave(fileName, vaultName, autoTrigger = false) {
 // ========== 事件绑定 ==========
 
 // 页面加载时先应用 i18n 翻译，再读取设置
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   applyI18n();
-  loadSettings();
   bindPlatformTabs();
   bindButtonVisibilityEvents();
+  // W5：先完成表单填充，再初始化文件夹 UI，避免 vaultName 二次写入竞态
+  await loadSettings();
   initVaultFolderUI();
   checkPendingExport();
   initTabAuthFlow();
@@ -787,14 +838,24 @@ document.getElementById('customSource').addEventListener('input', updatePreview)
 document.getElementById('fileNameTemplate').addEventListener('input', updatePreview);
 document.getElementById('vaultRelativePath').addEventListener('input', updatePreview); // 相对路径变更同步预览
 
-// ZK 笔记元索引设置
-document.getElementById('zkEnabled').addEventListener('change', toggleZKSettings);
-document.getElementById('zkAuthor').addEventListener('input', updateZKFrontmatterPreview);
-document.getElementById('zkRelativePath').addEventListener('input', updatePreview);
-document.getElementById('zkNoteType').addEventListener('input', updateZKFrontmatterPreview);
+// 笔记 Frontmatter（元数据）设置
+document.getElementById('frontmatterEnabled').addEventListener('change', toggleFrontmatterSettings);
+document.getElementById('frontmatterAuthor').addEventListener('input', updateFrontmatterPreview);
+document.getElementById('frontmatterType').addEventListener('input', updateFrontmatterPreview);
+document.getElementById('frontmatterTags').addEventListener('input', updateFrontmatterPreview);
 
 // Vault 文件夹选择
 document.getElementById('selectFolderBtn').addEventListener('click', handleSelectFolder);
+
+// 高级：手动指定库名称的展开/收起
+document.getElementById('vaultNameToggle').addEventListener('click', (e) => {
+  e.preventDefault();
+  const group = document.getElementById('vaultNameGroup');
+  if (!group) return;
+  const willShow = group.style.display === 'none';
+  group.style.display = willShow ? 'block' : 'none';
+  group.dataset.userExpanded = willShow ? '1' : '';
+});
 
 // per-round 按钮开关变更时即时通知 content.js
 document.getElementById('showRoundButtons').addEventListener('change', () => {
@@ -806,6 +867,7 @@ document.getElementById('showRoundButtons').addEventListener('change', () => {
 // AI 整理按钮开关变更时即时保存并通知 content.js 重新应用显隐
 document.getElementById('aiOrganizeEnabled').addEventListener('change', () => {
   chrome.storage.local.set({ aiOrganizeEnabled: document.getElementById('aiOrganizeEnabled').checked });
+  syncAiOrganizeRowVisibility();
   notifyContentScript('TOGGLE_ROUND_BUTTONS');
 });
 
@@ -908,43 +970,22 @@ async function handleAllChatAction(action) {
 
 /**
  * 检查是否有未处理的长内容导出（popup 重新打开后恢复）
- * 优先进行自动保存（若已获文件夹授权，直接后台写入并唤起 Obsidian 后自关闭 popup）；
- * 若无权限，则修改全量导出按钮为“完成保存到 Obsidian”以引导用户点击。
+ * 仅尝试静默自动保存（若已获文件夹授权）；未授权场景由 content.js 自动弹出的授权小窗统一处理。
  */
 async function checkPendingExport() {
   try {
     const data = await chrome.storage.session.get('pendingExport');
     if (data.pendingExport) {
       const { fileName, vaultName } = data.pendingExport;
-      
       // 尝试静默自动保存
       const autoSuccess = await handleLongContentSave(fileName, vaultName, true);
       if (autoSuccess) {
         // 静默保存成功，通知 content.js 隐藏浮窗，然后自动关闭 popup
         notifyContentFinished();
         window.close();
-        return;
       }
-      
-      // 自动保存失败（通常是需要授权），改变全量导出按钮的状态，引导用户点击以触发权限和保存
-      const saveBtn = document.getElementById('saveAllChatBtn');
-      const btnText = saveBtn.querySelector('span');
-      if (btnText) btnText.textContent = chrome.i18n.getMessage('finishSaveToObsidian') || "完成保存到 Obsidian";
-      saveBtn.classList.add('pulse-animation');
-
-      // 同时禁用下载按钮，防止用户通过下载按钮触发新的流程导致重复
-      const dlBtn = document.getElementById('downloadAllChatBtn');
-      dlBtn.disabled = true;
-      dlBtn.style.opacity = '0.5';
-      
-      // 修改按钮点击行为：如果存在 pendingExport，点击它将执行保存
-      saveBtn.onclick = async (e) => {
-          e.preventDefault();
-          // 手动保存，autoTrigger = false
-          await handleLongContentSave(fileName, vaultName, false);
-          // 延迟刷新，让用户看到成功状态
-          setTimeout(() => { location.reload(); }, 1500);
-      };
+      // C2：不再把 saveAllChatBtn 改造为“完成保存”——长对话未授权由 content.js 自动弹出的授权小窗（唯一规范路径）处理，
+      // 避免与授权小窗并行触发重复写入 / 状态错位。
     }
   } catch (err) {
     console.error('检查未处理导出失败:', err);
@@ -1001,18 +1042,21 @@ async function initTabAuthFlow() {
   });
 
   // 核心授权与保存流程控制函数
+  let authInFlight = false;
   async function triggerAuthFlow() {
-    if (!authBtn || authBtn.disabled) return;
+    if (!authBtn || authBtn.disabled || authInFlight) return;  // W10：并发锁，防 body 连点并发授权
+    authInFlight = true;
     authBtn.disabled = true;
     authBtn.textContent = chrome.i18n.getMessage('tabAuthorizing') || "正在授权...";
 
-    const res = await chrome.storage.local.get(['vaultFolderName']);
-    const hasFolder = !!res.vaultFolderName;
-    const originalBtnText = hasFolder
-      ? (chrome.i18n.getMessage('tabAuthBtnActivate', [res.vaultFolderName]) || `激活并保存到 ${res.vaultFolderName}`)
-      : (chrome.i18n.getMessage('tabAuthBtnAuthorize') || "选择并授权文件夹");
-
+    let originalBtnText = chrome.i18n.getMessage('tabAuthBtnAuthorize') || "选择并授权文件夹";
     try {
+      const res = await chrome.storage.local.get(['vaultFolderName']);
+      const hasFolder = !!res.vaultFolderName;
+      originalBtnText = hasFolder
+        ? (chrome.i18n.getMessage('tabAuthBtnActivate', [res.vaultFolderName]) || `激活并保存到 ${res.vaultFolderName}`)
+        : (chrome.i18n.getMessage('tabAuthBtnAuthorize') || "选择并授权文件夹");
+
       let dirHandle;
       if (hasFolder) {
         // 已经有文件夹，但权限不够，尝试读取并请求权限
@@ -1023,9 +1067,7 @@ async function initTabAuthFlow() {
             showStatus(chrome.i18n.getMessage('tabAuthPermissionDenied') || '权限被拒绝，无法保存', 'error');
             authBtn.disabled = false;
             authBtn.textContent = originalBtnText;
-            if (sourceTabId) {
-              chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'permission_denied' }).catch(() => {});
-            }
+            if (sourceTabId) chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'permission_denied' }).catch(() => {});
             return;
           }
         } else {
@@ -1040,55 +1082,42 @@ async function initTabAuthFlow() {
         await storeHandle('vaultDir', dirHandle);
         await chrome.storage.local.set({ vaultFolderName: dirHandle.name });
       }
-      
+
       // 执行长对话保存
       const sessionData = await chrome.storage.session.get('pendingExport');
       if (sessionData.pendingExport) {
         const { content, fileName, vaultName, vaultRelativePath } = sessionData.pendingExport;
         const written = await writeToVault(content, fileName, false, vaultRelativePath);
         if (written) {
-          // 写入成功：打开 Obsidian 中的笔记
-          await openObsidianNote(vaultName, fileName, vaultRelativePath);
           // 清除暂存
           await chrome.storage.session.remove('pendingExport');
-          
           // 通知 background 移除此窗口映射，防止触发 onRemoved 报错
           chrome.windows.getCurrent((currentWin) => {
-            if (currentWin) {
-              chrome.runtime.sendMessage({ action: 'REMOVE_AUTH_WINDOW_MAP', windowId: currentWin.id });
-            }
+            if (currentWin) chrome.runtime.sendMessage({ action: 'REMOVE_AUTH_WINDOW_MAP', windowId: currentWin.id });
           });
-          
-          // 发送成功通知给 content.js
-          if (sourceTabId) {
-            chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_FINISHED' }).catch(() => {});
-          }
-          
-          // 视觉成功反馈，并延时自动关闭
+          // C1/C3：先通知源页面进度走满 100%，再延迟唤起 Obsidian，最后关闭窗口
+          if (sourceTabId) chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_FINISHED' }).catch(() => {});
           authBtn.textContent = chrome.i18n.getMessage('tabAuthSaveSuccess') || "保存成功！正在返回...";
-          authBtn.style.background = "#10b981"; // 绿色背景
+          authBtn.style.background = "#10b981";
           authBtn.style.boxShadow = "0 4px 15px rgba(16, 185, 129, 0.4)";
           setTimeout(() => {
-            window.close();
-          }, 1200);
+            openObsidianNote(vaultName, fileName, vaultRelativePath);
+            setTimeout(() => window.close(), 800);
+          }, 400);
         } else {
           showStatus(chrome.i18n.getMessage('tabAuthWriteFailed') || '写入文件夹失败，请重试', 'error');
           authBtn.disabled = false;
           authBtn.textContent = originalBtnText;
-          if (sourceTabId) {
-            chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'write_failed' }).catch(() => {});
-          }
+          if (sourceTabId) chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'write_failed' }).catch(() => {});
         }
       } else {
-                showStatus(chrome.i18n.getMessage('tabAuthNoContent') || '未找到待导出的对话内容', 'error');
+        showStatus(chrome.i18n.getMessage('tabAuthNoContent') || '未找到待导出的对话内容', 'error');
         authBtn.disabled = false;
         authBtn.textContent = originalBtnText;
-        if (sourceTabId) {
-          chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'no_content' }).catch(() => {});
-        }
+        if (sourceTabId) chrome.tabs.sendMessage(sourceTabId, { action: 'EXTRACT_ERROR', error: 'no_content' }).catch(() => {});
       }
     } catch (err) {
-      // 【Bug #4 修复】AbortError 时不关闭窗口，仅显示提示并恢复按钮状态
+      // AbortError 时不关闭窗口，仅显示提示并恢复按钮状态
       authBtn.disabled = false;
       authBtn.textContent = originalBtnText;
       if (sourceTabId && err.name !== 'AbortError') {
@@ -1101,6 +1130,8 @@ async function initTabAuthFlow() {
         // 用户取消了文件夹选择，不关闭窗口，仅显示提示
         showStatus(chrome.i18n.getMessage('tabAuthCancelled') || '授权已取消，请重新点击按钮选择文件夹', 'error');
       }
+    } finally {
+      authInFlight = false;
     }
   }
 
@@ -1111,6 +1142,11 @@ async function initTabAuthFlow() {
       triggerAuthFlow();
     });
   }
+
+  // 1b. 点击窗口任意处即可快速授权（与提示文案一致）；按钮/兜底链接已 stopPropagation，triggerAuthFlow 自带幂等保护
+  document.body.addEventListener('click', () => {
+    triggerAuthFlow();
+  });
 
   // 2. 降级下载按钮事件
   const fallbackLink = document.getElementById('tabAuthDownloadFallback');
@@ -1183,37 +1219,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     isActionInProgress = false;
     setActionStatus(false, 'statusCancelled');
   } else if (message.action === 'EXTRACT_FINISHED_LONG') {
-    // 长内容已暂存，由 popup 处理 FSSA 写入或降级
-    // 先尝试自动保存，如果已经获得授权则可以直接静默完成保存并关闭 popup
+    // 兼容旧消息：仅尝试静默自动保存；未授权由 content.js 自动弹出的授权小窗处理（C2）
     (async () => {
-      const autoSuccess = await handleLongContentSave(message.fileName, message.vaultName, true);
-      if (autoSuccess) {
-        // 通知 content.js 保存已完成，可以隐藏浮窗
-        clearTimeout(actionSafetyTimer);
-        actionSafetyTimer = null;
-        isActionInProgress = false;
-        notifyContentFinished();
-        window.close();
-      } else {
-        // 自动保存失败，退回并引导用户手动点击
-        clearTimeout(actionSafetyTimer);
-        actionSafetyTimer = null;
-        isActionInProgress = false;
-        const saveBtn = document.getElementById('saveAllChatBtn');
-        const btnText = saveBtn.querySelector('span');
-        if (btnText) btnText.textContent = chrome.i18n.getMessage('finishSaveToObsidian') || "完成保存到 Obsidian";
-        saveBtn.classList.add('pulse-animation');
-
-        // 同时禁用下载按钮，防止用户通过下载按钮触发新的流程导致重复
-        const dlBtn = document.getElementById('downloadAllChatBtn');
-        dlBtn.disabled = true;
-        dlBtn.style.opacity = '0.5';
-
-        saveBtn.onclick = async (e) => {
-            e.preventDefault();
-            await handleLongContentSave(message.fileName, message.vaultName, false);
-            setTimeout(() => { location.reload(); }, 1500);
-        };
+      try {
+        const autoSuccess = await handleLongContentSave(message.fileName, message.vaultName, true);
+        if (autoSuccess) {
+          clearTimeout(actionSafetyTimer);
+          actionSafetyTimer = null;
+          isActionInProgress = false;
+          notifyContentFinished();
+          window.close();
+        }
+      } catch (err) {
+        console.error('EXTRACT_FINISHED_LONG 处理失败:', err);
       }
     })();
   } else if (message.action === 'EXTRACT_ERROR') {

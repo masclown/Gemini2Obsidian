@@ -8,6 +8,50 @@
 // 存储当前处于激活状态的授权小窗口信息，映射关系为 windowId -> sourceTabId
 const activeAuthWindows = new Map();
 
+/**
+ * 一次性迁移：把遗留的 zk* 设置归一到通用 frontmatter* 键（幂等）。
+ * - zkEnabled/zkAuthor/zkNoteType → frontmatterEnabled/Author/Type
+ * - 仅当旧 ZK 已启用且设过 zkRelativePath 且新 vaultRelativePath 为空时，将子目录迁移到 vaultRelativePath
+ * - 迁移后移除遗留 zk* 键
+ */
+function migrateLegacySettings() {
+  try {
+    chrome.storage.local.get(
+      ['zkEnabled', 'zkAuthor', 'zkNoteType', 'zkRelativePath', 'vaultRelativePath', 'frontmatterEnabled'],
+      (raw) => {
+        if (chrome.runtime.lastError || !raw) return;
+        const hasLegacy = raw.zkEnabled !== undefined || raw.zkAuthor !== undefined ||
+          raw.zkNoteType !== undefined || raw.zkRelativePath !== undefined;
+        // 新键已存在或无遗留键：无需迁移
+        if (!hasLegacy || raw.frontmatterEnabled !== undefined) {
+          if (hasLegacy) {
+            chrome.storage.local.remove(['zkEnabled', 'zkAuthor', 'zkNoteType', 'zkRelativePath']);
+          }
+          return;
+        }
+        const patch = {};
+        if (raw.zkEnabled !== undefined) patch.frontmatterEnabled = raw.zkEnabled;
+        if (raw.zkAuthor !== undefined) patch.frontmatterAuthor = raw.zkAuthor;
+        if (raw.zkNoteType !== undefined) patch.frontmatterType = raw.zkNoteType;
+        // 保住老用户的 ZK卡片 子目录（仅在 ZK 开启且新路径为空时）
+        if (raw.zkEnabled === true && raw.zkRelativePath && !raw.vaultRelativePath) {
+          patch.vaultRelativePath = raw.zkRelativePath;
+        }
+        chrome.storage.local.set(patch, () => {
+          chrome.storage.local.remove(['zkEnabled', 'zkAuthor', 'zkNoteType', 'zkRelativePath']);
+        });
+      }
+    );
+  } catch (e) {
+    console.warn('migrateLegacySettings 失败', e);
+  }
+}
+
+// 安装/更新与服务 worker 启动时各跑一次（幂等）
+if (chrome.runtime.onInstalled) chrome.runtime.onInstalled.addListener(migrateLegacySettings);
+if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(migrateLegacySettings);
+migrateLegacySettings();
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'DOWNLOAD_FILE') {
     handleDownloadFile(message, sendResponse);
@@ -190,13 +234,13 @@ async function writeToVaultBackground(content, fileName, overrideRelativePath) {
 }
 
 /**
- * 后台静默唤起 Obsidian 笔记
+ * 组合 obsidian://open 笔记 URL（供直接唤起或回传给页面延迟唤起使用）
  * @param {string} vaultName - Vault 名称
  * @param {string} fileName - 文件名
- * @param {number} tabId - 目标标签页 ID
- * @param {string} [overrideRelativePath] - 可选，覆盖存储中的 vaultRelativePath（用于 ZK 模式）
+ * @param {string} [overrideRelativePath] - 可选，覆盖存储中的 vaultRelativePath
+ * @returns {Promise<string>} obsidian:// URL
  */
-async function openObsidianNoteBackground(vaultName, fileName, tabId, overrideRelativePath) {
+async function composeObsidianNoteUrl(vaultName, fileName, overrideRelativePath) {
   const settings = await chrome.storage.local.get(['vaultRelativePath']);
   const effectivePath = overrideRelativePath !== undefined ? overrideRelativePath : settings.vaultRelativePath;
   const noteName = fileName.replace(/\.md$/i, '');
@@ -204,8 +248,18 @@ async function openObsidianNoteBackground(vaultName, fileName, tabId, overrideRe
   const fullPath = relPath + noteName;
   // 按段编码路径，保留 '/' 作为目录分隔符不被编码为 %2F
   const encodedPath = fullPath.split('/').map(s => encodeURIComponent(s)).join('/');
-  const url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodedPath}`;
-  
+  return `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodedPath}`;
+}
+
+/**
+ * 后台静默唤起 Obsidian 笔记
+ * @param {string} vaultName - Vault 名称
+ * @param {string} fileName - 文件名
+ * @param {number} tabId - 目标标签页 ID
+ * @param {string} [overrideRelativePath] - 可选，覆盖存储中的 vaultRelativePath（用于 ZK 模式）
+ */
+async function openObsidianNoteBackground(vaultName, fileName, tabId, overrideRelativePath) {
+  const url = await composeObsidianNoteUrl(vaultName, fileName, overrideRelativePath);
   chrome.tabs.update(tabId, { url });
 }
 
@@ -217,14 +271,20 @@ async function openObsidianNoteBackground(vaultName, fileName, tabId, overrideRe
  * @param {Function} sendResponse - 响应回调
  */
 async function handleFssaTryWrite(message, sender, sendResponse) {
-  const { content, fileName, vaultName, vaultRelativePath } = message;
+  const { content, fileName, vaultName, vaultRelativePath, deferOpen } = message;
   const tabId = sender.tab ? sender.tab.id : null;
 
   try {
     const written = await writeToVaultBackground(content, fileName, vaultRelativePath);
     if (written && tabId) {
-      await openObsidianNoteBackground(vaultName, fileName, tabId, vaultRelativePath);
-      sendResponse({ status: 'success' });
+      if (deferOpen) {
+        // 延迟唤起：不在后台跳转标签页，回传 URL 由页面在进度走满后唤起
+        const obsidianUrl = await composeObsidianNoteUrl(vaultName, fileName, vaultRelativePath);
+        sendResponse({ status: 'success', obsidianUrl });
+      } else {
+        await openObsidianNoteBackground(vaultName, fileName, tabId, vaultRelativePath);
+        sendResponse({ status: 'success' });
+      }
       return;
     }
   } catch (err) {
@@ -243,16 +303,22 @@ async function handleFssaTryWrite(message, sender, sendResponse) {
  * @param {Function} sendResponse - 响应回调
  */
 async function handleStoreExportContent(message, sender, sendResponse) {
-  const { content, fileName, vaultName, vaultRelativePath } = message;
+  const { content, fileName, vaultName, vaultRelativePath, deferOpen } = message;
   const tabId = sender.tab ? sender.tab.id : null;
 
   try {
     // 1. 尝试在后台直接静默直写
     const written = await writeToVaultBackground(content, fileName, vaultRelativePath);
     if (written && tabId) {
-      console.log('Background FSSA: 静默直写成功，直接唤起 Obsidian');
-      await openObsidianNoteBackground(vaultName, fileName, tabId, vaultRelativePath);
-      sendResponse({ status: 'success', direct: true });
+      console.log('Background FSSA: 静默直写成功');
+      if (deferOpen) {
+        // 延迟唤起：回传 URL，由页面在进度走满后再唤起，避免跳转打断进度浮窗
+        const obsidianUrl = await composeObsidianNoteUrl(vaultName, fileName, vaultRelativePath);
+        sendResponse({ status: 'success', direct: true, obsidianUrl });
+      } else {
+        await openObsidianNoteBackground(vaultName, fileName, tabId, vaultRelativePath);
+        sendResponse({ status: 'success', direct: true });
+      }
       return;
     }
   } catch (err) {
@@ -260,20 +326,11 @@ async function handleStoreExportContent(message, sender, sendResponse) {
   }
 
   // 2. 静默直写失败，转入暂存流程
-  // 不再自动 openPopup：由触发方各自负责后续 UI（页面按钮→网页决策面板；popup 按钮→popup 内授权卡片），
-  // 避免与网页决策面板同时弹出造成困惑。
+  // 暂存待授权内容；由 content.js 自动打开的授权小窗（唯一规范路径）读取并完成保存。
+  // 不再广播 EXTRACT_FINISHED_LONG，避免与授权小窗并行触发 popup 按钮改造导致状态错位。
   chrome.storage.session.set({
     pendingExport: { content, fileName, vaultName, vaultRelativePath }
   }, () => {
-    // 转发给 popup（如已打开），通知长内容已就绪
-    chrome.runtime.sendMessage({
-      action: 'EXTRACT_FINISHED_LONG',
-      fileName,
-      vaultName
-    }).catch(() => {
-      // popup 未打开时会报错，忽略即可
-      // 下次 popup 打开时会检测 pendingExport 并继续处理
-    });
     sendResponse({ status: 'stored', direct: false });
   });
 }

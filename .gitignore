@@ -12,3 +12,6 @@
 
 # 开发工具
 .qoder/
+
+# 运行时日志
+server.log

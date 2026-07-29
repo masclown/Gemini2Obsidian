@@ -40,37 +40,37 @@
 
     <div class="section-divider"></div>
 
-    <!-- ===== Obsidian 库名称 ===== -->
-    <div class="setting-group">
-      <label class="setting-label" for="vaultName">
-        <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
-          <path d="M2 2v12h10V2H2zm1 1h8v10H3V3zm1 2v1h6V5H4zm0 2v1h6V7H4zm0 2v1h4V9H4z" fill="currentColor"/>
-        </svg>
-        <span data-i18n="vaultNameLabel">Obsidian 库名称</span>
-      </label>
-      <input type="text" id="vaultName" class="setting-input" data-i18n-placeholder="vaultNamePlaceholder" placeholder="例如：Obsidian" spellcheck="false">
-      <p class="setting-hint" data-i18n="vaultNameHint">对应 Obsidian 中打开的 Vault 名称</p>
-    </div>
-
-    <!-- ===== Vault 文件夹（FSSA 直写） ===== -->
+    <!-- ===== Obsidian 库（文件夹直写 + 可选相对路径/库名） ===== -->
     <div class="setting-group">
       <label class="setting-label">
         <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
           <path d="M1 3.5A1.5 1.5 0 012.5 2h3.879a1.5 1.5 0 011.06.44l1.122 1.12A1.5 1.5 0 009.62 4H13.5A1.5 1.5 0 0115 5.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 011 12.5v-9z" fill="currentColor"/>
         </svg>
-        <span data-i18n="vaultFolderLabel">Vault 文件夹（可选）</span>
+        <span data-i18n="vaultFolderLabel">Obsidian 库文件夹</span>
       </label>
       <div class="vault-folder-row">
         <span id="vaultFolderStatus" class="vault-folder-status" data-i18n="folderNotSelected">未选择（长对话将下载为文件）</span>
         <button id="selectFolderBtn" class="select-folder-btn" data-i18n="selectFolderBtn">选择文件夹</button>
       </div>
-      <div id="relativePathGroup" class="setting-group sub-setting" style="display: none; margin-top: 8px;">
+      <p class="setting-hint" data-i18n="vaultFolderHint">授权一次 Obsidian Vault 文件夹后，长对话即可自动直写，无需再弹窗授权</p>
+
+      <!-- 库内相对路径（常驻显示；ZK 与普通模式统一使用） -->
+      <div id="relativePathGroup" class="setting-group sub-setting" style="margin-top: 8px;">
         <label class="setting-label small" for="vaultRelativePath">
           <span data-i18n="vaultRelativePathLabel">库内相对路径 (可选)</span>
         </label>
         <input type="text" id="vaultRelativePath" class="setting-input small" data-i18n-placeholder="vaultRelativePathPlaceholder" placeholder="例如：AI/Gemini" spellcheck="false">
       </div>
-      <p class="setting-hint" data-i18n="vaultFolderHint">授权一次 Obsidian Vault 文件夹后，长对话即可自动直写，无需再弹窗授权</p>
+
+      <!-- 高级：手动指定库名称（默认收起；未选文件夹时展开） -->
+      <div class="setting-group sub-setting" style="margin-top: 8px;">
+        <a href="#" id="vaultNameToggle" class="advanced-toggle" data-i18n="vaultNameAdvancedToggle">高级：手动指定库名称</a>
+        <div id="vaultNameGroup" style="display: none; margin-top: 6px;">
+          <input type="text" id="vaultName" class="setting-input small" data-i18n-placeholder="vaultNamePlaceholder" placeholder="例如：Obsidian" spellcheck="false">
+          <p class="setting-hint" data-i18n="vaultNameHint">对应 Obsidian 中打开的 Vault 名称；留空则使用所选文件夹名</p>
+        </div>
+      </div>
+
       <div id="savePathPreviewRow" class="save-path-display" style="display: none;">
         <span class="preview-label" data-i18n="savePathLabel">保存路径：</span>
         <span id="savePathPreview" class="path-text">/</span>
@@ -226,7 +226,7 @@
           <span class="toggle-slider"></span>
         </label>
       </div>
-      <div class="setting-group">
+      <div class="setting-group" id="bvRowAiOrganize">
         <label class="toggle-label" for="bv_aiOrganize">
           <span class="toggle-text" data-i18n="btnAiOrganize">AI整理</span>
           <input type="checkbox" id="bv_aiOrganize" class="toggle-input" checked>
@@ -237,52 +237,53 @@
 
     <div class="section-divider"></div>
 
-    <!-- ===== ZK 笔记元索引设置 ===== -->
+    <!-- ===== 笔记 Frontmatter（元数据）设置 ===== -->
     <div class="section-title">
       <svg class="label-icon" viewBox="0 0 16 16" width="14" height="14">
         <path d="M2 2h12v12H2V2zm1 1v10h10V3H3zm1 2h8v1H4V5zm0 2h8v1H4V7zm0 2h5v1H4V9z" fill="currentColor"/>
       </svg>
-      <span data-i18n="zkSectionTitle">ZK 笔记元索引</span>
+      <span data-i18n="fmSectionTitle">笔记 Frontmatter（元数据）</span>
     </div>
 
-    <!-- ZK 总开关 -->
+    <!-- Frontmatter 总开关 -->
     <div class="setting-group">
-      <label class="toggle-label" for="zkEnabled">
-        <span class="toggle-text" data-i18n="zkEnabledLabel">启用 ZK 笔记模式</span>
-        <input type="checkbox" id="zkEnabled" class="toggle-input">
+      <label class="toggle-label" for="frontmatterEnabled">
+        <span class="toggle-text" data-i18n="fmEnabledLabel">为笔记添加 Frontmatter 元数据</span>
+        <input type="checkbox" id="frontmatterEnabled" class="toggle-input">
         <span class="toggle-slider"></span>
       </label>
-      <p class="setting-hint" data-i18n="zkEnabledHint">启用后将自动添加 YAML Frontmatter、智能标签和 ZK 文件名格式</p>
+      <p class="setting-hint" data-i18n="fmEnabledHint">为所有保存的笔记添加 YAML Frontmatter（作者/时间/类型/标签）</p>
     </div>
 
-    <!-- ZK 详细设置（受总开关控制显隐） -->
-    <div id="zkDetailSettings" style="display: none;">
+    <!-- Frontmatter 详细设置（受总开关控制显隐） -->
+    <div id="frontmatterDetailSettings" style="display: none;">
       <!-- 作者名 -->
       <div class="setting-group">
-        <label class="setting-label" for="zkAuthor" data-i18n="zkAuthorLabel">作者名称</label>
-        <input type="text" id="zkAuthor" class="setting-input" placeholder="Watchin" spellcheck="false">
+        <label class="setting-label" for="frontmatterAuthor" data-i18n="fmAuthorLabel">作者名称</label>
+        <input type="text" id="frontmatterAuthor" class="setting-input" placeholder="（可选）" spellcheck="false">
       </div>
 
       <!-- 笔记类型 -->
       <div class="setting-group">
-        <label class="setting-label" for="zkNoteType" data-i18n="zkNoteTypeLabel">笔记类型 (type)</label>
-        <input type="text" id="zkNoteType" class="setting-input" placeholder="note" spellcheck="false">
-        <p class="setting-hint" data-i18n="zkNoteTypeHint">Frontmatter 中的 type 字段，默认为 note</p>
+        <label class="setting-label" for="frontmatterType" data-i18n="fmTypeLabel">笔记类型 (type)</label>
+        <input type="text" id="frontmatterType" class="setting-input" placeholder="note" spellcheck="false">
+        <p class="setting-hint" data-i18n="fmTypeHint">Frontmatter 中的 type 字段，默认为 note</p>
       </div>
 
-      <!-- ZK 保存子路径 -->
+      <!-- 标签 -->
       <div class="setting-group">
-        <label class="setting-label" for="zkRelativePath" data-i18n="zkRelativePathLabel">ZK 保存子路径</label>
-        <input type="text" id="zkRelativePath" class="setting-input" placeholder="ZK卡片" spellcheck="false">
-        <p class="setting-hint" data-i18n="zkRelativePathHint">笔记在 Vault 内的保存子目录（相对于已授权的 Vault 根文件夹）</p>
+        <label class="setting-label" for="frontmatterTags" data-i18n="fmTagsLabel">标签 (tags)</label>
+        <input type="text" id="frontmatterTags" class="setting-input" placeholder="工具/{platform}" spellcheck="false">
+        <p class="setting-hint" data-i18n="fmTagsHint">多个标签用逗号分隔，{platform} 会替换为平台名</p>
       </div>
 
       <!-- Frontmatter 预览 -->
       <div class="preview-box">
         <div class="preview-row">
-          <span class="preview-label" data-i18n="zkPreviewLabel">Frontmatter 预览：</span>
+          <span class="preview-label" data-i18n="fmPreviewLabel">Frontmatter 预览：</span>
         </div>
-        <pre id="zkFrontmatterPreview" class="zk-frontmatter-preview">---</pre>
+        <pre id="frontmatterPreview" class="zk-frontmatter-preview">---</pre>
+        <p class="setting-hint" data-i18n="fmSubfolderNote">保存子目录由上方「库内相对路径」决定</p>
       </div>
     </div>
 

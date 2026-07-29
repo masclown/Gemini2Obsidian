@@ -18,7 +18,10 @@
     "message": "e.g.: Obsidian"
   },
   "vaultNameHint": {
-    "message": "Corresponds to the Vault name opened in Obsidian"
+    "message": "Corresponds to the Vault name opened in Obsidian; leave empty to use the selected folder name"
+  },
+  "vaultNameAdvancedToggle": {
+    "message": "Advanced: specify vault name manually"
   },
   "fileNameSection": {
     "message": "Filename Settings"
@@ -207,7 +210,7 @@
     "message": "No conversation content found to save."
   },
   "vaultFolderLabel": {
-    "message": "Vault Folder (Optional)"
+    "message": "Obsidian Vault Folder"
   },
   "vaultFolderHint": {
     "message": "Authorize your Obsidian Vault folder once, then long conversations save automatically without extra prompts"
@@ -260,32 +263,35 @@
   "displaySection": {
     "message": "Display Settings"
   },
-  "zkSectionTitle": {
-    "message": "ZK Note Meta Index"
+  "fmSectionTitle": {
+    "message": "Note Frontmatter (Metadata)"
   },
-  "zkEnabledLabel": {
-    "message": "Enable ZK Note Mode"
+  "fmEnabledLabel": {
+    "message": "Add Frontmatter metadata to notes"
   },
-  "zkEnabledHint": {
-    "message": "Automatically add YAML Frontmatter, smart tags, and ZK filename format"
+  "fmEnabledHint": {
+    "message": "Add YAML Frontmatter (author/time/type/tags) to every saved note"
   },
-  "zkAuthorLabel": {
+  "fmAuthorLabel": {
     "message": "Author Name"
   },
-  "zkNoteTypeLabel": {
+  "fmTypeLabel": {
     "message": "Note Type (type)"
   },
-  "zkNoteTypeHint": {
+  "fmTypeHint": {
     "message": "The 'type' field in Frontmatter, defaults to 'note'"
   },
-  "zkRelativePathLabel": {
-    "message": "ZK Save Sub-path"
+  "fmTagsLabel": {
+    "message": "Tags (tags)"
   },
-  "zkRelativePathHint": {
-    "message": "Sub-directory within Vault for ZK notes (relative to authorized Vault root folder)"
+  "fmTagsHint": {
+    "message": "Separate multiple tags with commas; {platform} is replaced with the platform name"
   },
-  "zkPreviewLabel": {
+  "fmPreviewLabel": {
     "message": "Frontmatter Preview:"
+  },
+  "fmSubfolderNote": {
+    "message": "The save sub-directory is determined by the 'Relative Path within Vault' above"
   },
   "aiOrganize": {
     "message": "AI Organize"
@@ -396,29 +402,11 @@
   "longReadyTitle": {
     "message": "Long conversation ready"
   },
-  "longReadyDescFolder": {
-    "message": "This conversation is long. Click once to re-activate write access to folder [$FOLDER$] and save; no further confirmation is needed in this browser session.",
-    "placeholders": {
-      "FOLDER": {
-        "content": "$1",
-        "example": "MyVault"
-      }
-    }
-  },
-  "longReadyDescNoFolder": {
-    "message": "This conversation is long. Authorize your Obsidian vault folder once to save; afterwards long conversations save automatically without prompts."
-  },
-  "longActivateSaveBtn": {
-    "message": "Activate & Save"
-  },
-  "longAuthSaveBtn": {
-    "message": "Authorize Folder & Save"
-  },
-  "authAndSaveBtn": {
-    "message": "Authorize & Save"
-  },
   "waitingAuth": {
     "message": "Waiting for authorization..."
+  },
+  "waitingAuthTip": {
+    "message": "An authorization window has opened. Click anywhere in it to authorize. Long conversations will then save automatically."
   },
   "downloadMdNote": {
     "message": "Download Markdown note directly"
